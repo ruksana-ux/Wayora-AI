@@ -1,0 +1,51 @@
+# One-click Netlify deployment for the React + Vite frontend (frontend/).
+# Connect the repo in Netlify; this file sets the base directory, build command,
+# publish directory, API/WebSocket proxy headers, and SPA fallback.
+# Replace the Render URL below if your backend service gets a different name.
+
+[build]
+  base = "frontend"
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+  # Browser API + WSS target (Render injects HTTPS/WSS on the backend service).
+  VITE_API_BASE = "https://wayora-ai-backend.onrender.com"
+
+# Proxy REST API calls through Netlify with forwarding headers.
+[[redirects]]
+  from = "/api/*"
+  to = "https://wayora-ai-backend.onrender.com/api/:splat"
+  status = 200
+  force = true
+  [redirects.headers]
+    X-Forwarded-Proto = "https"
+    X-Forwarded-Host = "{HOST}"
+    X-Forwarded-For = "{CLIENT_IP}"
+
+# Proxy WebSocket upgrade traffic with upgrade/forwarding headers.
+[[redirects]]
+  from = "/ws/*"
+  to = "https://wayora-ai-backend.onrender.com/ws/:splat"
+  status = 200
+  force = true
+  [redirects.headers]
+    Connection = "Upgrade"
+    Upgrade = "websocket"
+    X-Forwarded-Proto = "https"
+    X-Forwarded-Host = "{HOST}"
+
+# React SPA fallback for client-side routes.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    Permissions-Policy = "geolocation=(self), microphone=(), camera=()"

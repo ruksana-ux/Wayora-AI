@@ -6,9 +6,27 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy import String, Float, Boolean, DateTime, Text
 from .config import settings
 
-is_sqlite = settings.database_url.startswith("sqlite")
+def _normalize_database_url(url: str) -> str:
+    """Normalize Render/Heroku-style PostgreSQL URLs for SQLAlchemy asyncpg."""
+    value = (url or "").strip()
+    if value.startswith("postgres://"):
+        value = "postgresql+asyncpg://" + value[len("postgres://"):]
+    elif value.startswith("postgresql://"):
+        value = "postgresql+asyncpg://" + value[len("postgresql://"):]
+    elif value.startswith("postgresql+psycopg://"):
+        value = "postgresql+asyncpg://" + value[len("postgresql+psycopg://"):]
+    elif value.startswith("postgresql+psycopg2://"):
+        value = "postgresql+asyncpg://" + value[len("postgresql+psycopg2://"):]
+    # asyncpg expects `ssl=` rather than libpq's `sslmode=` query parameter.
+    if value.startswith("postgresql+asyncpg://"):
+        value = value.replace("sslmode=", "ssl=")
+    return value
+
+
+RESOLVED_DATABASE_URL = _normalize_database_url(settings.database_url)
+is_sqlite = RESOLVED_DATABASE_URL.startswith("sqlite")
 engine_kwargs = {"echo": False} if is_sqlite else {"echo": False, "pool_pre_ping": True}
-engine = create_async_engine(settings.database_url, **engine_kwargs)
+engine = create_async_engine(RESOLVED_DATABASE_URL, **engine_kwargs)
 SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 

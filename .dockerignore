@@ -1,0 +1,47 @@
+# Version control and CI
+.git
+.gitignore
+.github
+*.md
+LICENSE
+
+# Local environments and secrets — never bake into images
+.env
+**/.env
+**/.env.*
+!**/.env.example
+backend/.venv
+**/venv
+**/__pycache__
+**/*.pyc
+**/*.pyo
+.pytest_cache
+.mypy_cache
+.ruff_cache
+
+# Local databases and logs
+*.db
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+*.log
+logs/
+
+# Frontend / mobile / benchmark artifacts not needed by backend image
+frontend
+mobile
+node_modules
+**/node_modules
+.expo
+android
+ios
+coverage
+dist
+build
+
+# Docker / editor noise
+.DS_Store
+Thumbs.db
+.vscode
+.idea
+docker-compose*.yml

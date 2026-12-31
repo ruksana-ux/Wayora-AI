@@ -1,0 +1,331 @@
+{
+  "version": "1.0",
+  "updated": "2026-12-31",
+  "jurisdiction": "India (Karnataka/Bengaluru baseline, national helplines, major metro city advisories)",
+  "disclaimer": "Local reference knowledge base compiled from official notifications and public advisories. Fare rates and phone numbers can be revised; verify the meter card, in-app fare breakup, or latest government notification before paying or acting. A route deviation or anomaly is a signal to verify, not proof of a scam.",
+  "helplines": [
+    {"number": "112", "name": "National Emergency Response Support System (ERSS)", "scope": "India", "notes": "Unified emergency number for police, fire and ambulance."},
+    {"number": "181", "name": "Women's Helpline (National)", "scope": "India", "notes": "24x7 support for women in distress; connects to Women Helpline/District Women Protection Officer."},
+    {"number": "1091", "name": "Women Helpline", "scope": "India / Bengaluru", "notes": "Women in distress helpline."},
+    {"number": "100", "name": "Police Control Room", "scope": "India", "notes": "Direct police emergency number."},
+    {"number": "108", "name": "Ambulance / Emergency Medical Services", "scope": "India", "notes": "Emergency medical assistance."},
+    {"number": "1930", "name": "Cyber Financial Fraud Helpline", "scope": "India", "notes": "Report online financial fraud/unusual digital payment demands."}
+  ],
+  "advisories": [
+    {
+      "id": "ka-bengaluru-auto-fare-card",
+      "title": "Bengaluru auto-rickshaw official meter fare card (Karnataka)",
+      "category": "tariff",
+      "cities": ["Bengaluru", "Bangalore", "BLR", "Karnataka"],
+      "time_context": "all",
+      "anomaly_types": ["meter_tampering", "fare_overcharge", "off_route", "detour", "long_stop"],
+      "concepts": ["fare", "auto", "night", "meter_tampering"],
+      "keywords": ["auto", "autorickshaw", "rickshaw", "meter", "fare", "rate card", "minimum fare", "per km", "night surcharge", "bengaluru", "bangalore", "karnataka"],
+      "summary": "Bengaluru auto-rickshaw reference meter fare (Karnataka notification effective 1 August 2025; verify the displayed meter card): minimum ₹36 for the first 2 km, ₹18 per km beyond 2 km, and 1.5× meter fare between 10:00 PM and 5:00 AM (about ₹54 minimum for the first 2 km and ₹27/km thereafter at night). Up to 20 kg luggage is free; insist on the calibrated digital meter.",
+      "content": "Karnataka notified a revised auto-rickshaw fare for Bengaluru effective 1 August 2025: minimum fare ₹36 for the first 2 km, then ₹18 for every additional kilometre. Night travel between 10:00 PM and 5:00 AM carries a 1.5 times surcharge. Passengers may carry up to 20 kg of luggage without an extra charge. Auto-rickshaws must use a calibrated digital meter and display the fare card; the driver should switch on the meter before the trip starts. For other Karnataka cities, the regional RTA rate card applies (for example Dakshina Kannada/Mangaluru revised fare: ₹40 minimum for the first 1.5 km and ₹20 per additional km, with 1.5× night surcharge from 10:00 PM to 5:00 AM from September 2025). Refuse fixed cash fares and meter tampering; note the vehicle registration and report to the transport department or call 112 if you feel unsafe.",
+      "rules": [
+        "Day minimum: ₹36 for first 2 km",
+        "Day rate beyond 2 km: ₹18 per km",
+        "Night surcharge: 1.5× meter fare from 10:00 PM to 5:00 AM (about ₹54 minimum for first 2 km; about ₹27/km thereafter)",
+        "Free luggage allowance: up to 20 kg",
+        "Meter must be calibrated and switched on at trip start"
+      ],
+      "passenger_steps": [
+        "Check that the digital meter is switched on and shows the correct fare card before moving.",
+        "Compare the final meter amount with ₹36 for the first 2 km plus ₹18/km and the 1.5× night rule.",
+        "Ask for a printed or UPI receipt and note the vehicle registration."
+      ],
+      "sources": [
+        {"name": "The Hindu — Bengaluru auto fare hike effective 1 August 2025", "url": "https://www.thehindu.com/news/national/karnataka/auto-fare-hike-effective-from-today-bengaluru-autorickshaws-must-upgrade-fare-meters-by-oct-31/article69879937.ece"},
+        {"name": "Livemint — Karnataka auto fare revision", "url": "https://www.livemint.com/news/india/attention-bengaluru-commuters-karnataka-hikes-auto-rickshaw-fare-for-up-to-2-km-ride-check-new-rates-here-11752548306650.html"}
+      ],
+      "verification_note": "Fare notifications are revised periodically. Verify the official meter card inside the vehicle or the latest Karnataka Transport Department notification."
+    },
+    {
+      "id": "ka-bengaluru-cab-fare-card",
+      "title": "Karnataka uniform city cab/taxi fare reference (Bengaluru)",
+      "category": "tariff",
+      "cities": ["Bengaluru", "Bangalore", "BLR", "Karnataka"],
+      "time_context": "all",
+      "anomaly_types": ["meter_tampering", "fare_overcharge", "off_route", "detour", "long_stop"],
+      "concepts": ["fare", "cab", "night", "meter_tampering"],
+      "keywords": ["cab", "taxi", "ola", "uber", "rapido", "namma yatri", "airport taxi", "fare", "rate card", "per km", "night surcharge", "toll", "waiting charge", "karnataka"],
+      "summary": "Karnataka's uniform city taxi/cab fare reference for 2025-26: cars up to ₹10 lakh — minimum ₹100 for the first 4 km, then ₹24/km; cars ₹10-15 lakh — minimum ₹115 for the first 4 km, then ₹28/km. Tolls, parking and airport entry fees are extra and must be shown separately. App-based cabs must display the fare breakup in the app before booking.",
+      "content": "Karnataka announced a uniform fare structure for city taxis including app-based aggregators. For vehicles with purchase cost up to ₹10 lakh, the reference minimum fare is ₹100 for the first 4 km and ₹24 per km thereafter; for vehicles costing ₹10-15 lakh, it is ₹115 for the first 4 km and ₹28 per km thereafter. Reported ancillary rules include up to 120 kg luggage free, waiting charge after the first 5 minutes, and a night surcharge for late-night trips. Tolls, parking and airport entry/exit charges are payable in addition but must be itemised on the receipt or in-app fare breakup. Book through the app/official prepaid counter, verify the vehicle number and OTP, and do not accept a driver's cash-only 'fixed fare' that is not shown in the app.",
+      "rules": [
+        "Cars up to ₹10 lakh: minimum ₹100 for first 4 km; ₹24 per km thereafter",
+        "Cars ₹10-15 lakh: minimum ₹115 for first 4 km; ₹28 per km thereafter",
+        "Tolls, parking and airport entry/exit fees: extra, itemised and receipt-backed",
+        "App-based cabs: fare estimate and breakup must be visible in the app before booking",
+        "Reported night surcharge and waiting/luggage terms: confirm in the current notification or app breakup"
+      ],
+      "passenger_steps": [
+        "Check the app fare breakup or prepaid taxi slip before starting; confirm tolls are itemised.",
+        "Match the vehicle registration and driver details to the booking.",
+        "Do not pay a cash 'fixed fare' demanded outside the app or official counter."
+      ],
+      "sources": [
+        {"name": "The Hindu — Karnataka uniform fare structure for cabs", "url": "https://www.thehindu.com/news/national/karnataka/what-is-karnatakas-new-uniform-fare-structure-for-cabs/article67818955.ece"},
+        {"name": "NDTV — Karnataka uniform fare for taxi services including Ola/Uber", "url": "https://www.ndtv.com/karnataka-news/in-karnataka-uniform-fare-for-all-taxi-services-including-ola-uber-4996412"}
+      ],
+      "verification_note": "Aggregator fares, surcharges and ancillary charges are updated periodically — verify the official notification and in-app fare breakup."
+    },
+    {
+      "id": "blr-airport-taxi-scam-playbook",
+      "title": "Kempegowda International Airport (BLR) taxi/auto scam playbook",
+      "category": "airport_scam_playbook",
+      "cities": ["Bengaluru", "Bangalore", "BLR", "Karnataka"],
+      "time_context": "all",
+      "anomaly_types": ["off_route", "detour", "long_stop", "meter_tampering", "fare_overcharge"],
+      "concepts": ["airport", "fare", "auto", "cab", "meter_tampering", "detour", "helpline"],
+      "keywords": ["airport", "kempegowda", "kia", "blr", "terminal", "prepaid taxi", "taxi counter", "auto counter", "toll", "entry fee", "exit fee", "vayu vajra", "meter tampering", "fake receipt", "long route"],
+      "summary": "At Kempegowda International Airport (BLR), use the official prepaid taxi/auto counter or a verified app ride and keep the receipt. Common scams: refusing the meter or prepaid counter, demanding a cash 'fixed fare', adding airport toll/entry fees repeatedly without a receipt, claiming the meter is broken, taking a long detour away from the terminal road, or switching a genuine note during change. Vayu Vajra BMTC airport buses are a fixed-fare alternative.",
+      "content": "Bengaluru's Kempegowda International Airport (BLR/KIA) has official taxi and auto-rickshaw counters in the terminal arrivals area and BMTC Vayu Vajra airport buses with fixed fares. Scam playbooks reported by passengers include: (1) touts approaching inside the terminal and claiming prepaid counters are closed; (2) drivers demanding a flat cash fare instead of using the meter; (3) meter tampering or claiming the meter is not working; (4) adding airport entry/exit or toll charges multiple times without an itemised receipt — tolls should be shown separately and backed by a receipt; (5) taking a long route or stopping at an isolated spot to pressure for extra money; (6) short-changing or swapping currency notes. Stay inside the terminal until you reach the official counter, verify the vehicle registration, keep the prepaid slip/receipt, and share your live trip with a trusted contact. Call 112 in an emergency.",
+      "rules": [
+        "Use the official prepaid taxi/auto counter inside the terminal or a verified app ride with OTP",
+        "Tolls and airport entry/exit fees must be itemised and receipt-backed — never accept repeated cash demands without a receipt",
+        "Refuse a flat 'fixed fare' demanded instead of the meter/prepaid slip",
+        "Verify vehicle registration and driver details before entering",
+        "BMTC Vayu Vajra airport buses operate on fixed fares as a safe public alternative"
+      ],
+      "passenger_steps": [
+        "Walk to the official prepaid counter or use a verified app booking; ignore touts inside the terminal.",
+        "Keep the prepaid slip/receipt and check that tolls or airport fees are listed separately only once.",
+        "Share your live trip with a trusted contact and call 112 if you feel unsafe or are pressured."
+      ],
+      "sources": [
+        {"name": "Kempegowda International Airport Bengaluru — official transport information", "url": "https://www.bengaluruairport.com/"},
+        {"name": "BMTC Vayu Vajra airport bus service", "url": "https://mybmtc.karnataka.gov.in/"}
+      ],
+      "verification_note": "Airport transport counters, bus fares and toll rules can change; verify at official airport/BMTC counters."
+    },
+    {
+      "id": "meter-tampering-playbook",
+      "title": "Auto/cab meter-tampering and fixed-fare scam playbook",
+      "category": "scam_playbook",
+      "cities": ["Bengaluru", "Mumbai", "Delhi", "Chennai", "Hyderabad", "Kolkata", "Pune", "India"],
+      "time_context": "all",
+      "anomaly_types": ["meter_tampering", "fare_overcharge", "off_route", "detour"],
+      "concepts": ["meter_tampering", "fare", "auto", "cab", "detour", "helpline"],
+      "keywords": ["meter", "tampering", "fast meter", "rigged", "seal", "calibration", "not working", "fixed fare", "extra fare", "overcharge", "overcharged", "cheat", "scam", "fraud", "receipt"],
+      "summary": "Common meter scams: 'meter is not working' (driver demands a fixed cash fare), a rigged/fast meter, refusing to start the meter, adding unexplained 'night/AC/toll' charges, or taking a longer route to inflate the meter. Counter-measures: insist on the meter, check the seal/calibration display, compare the route with your map, ask for an itemised receipt, note the vehicle registration, and pay by traceable UPI/card where possible.",
+      "content": "Meter-tampering and fixed-fare scams follow predictable patterns across Indian cities. The driver may claim the meter is broken or not calibrated and quote a flat cash fare; the meter may run abnormally fast because of a tampered seal, extra wiring or a manipulated digital calibration; the driver may refuse to switch the meter on at the start, add unexplained night/AC/waiting/toll charges, or deliberately take a long route to increase the fare. Protective steps: confirm the meter starts at the minimum fare and displays the correct rate card, check that the seal/calibration is intact, keep your own map open and ask calmly why the route differs, request a printed or UPI receipt with the vehicle registration, and avoid paying cash 'fixed fares' demanded outside the meter. If pressured or unsafe, share your live trip and call 112.",
+      "rules": [
+        "Insist on the meter switched on at trip start showing the minimum fare",
+        "Check the meter seal/calibration display; 'meter not working' is not a reason for an arbitrary cash fare",
+        "Unexplained extra charges (night/AC/toll) should match the rate card and be receipt-backed",
+        "Keep your own map open and question unexpected long routes calmly",
+        "Pay by traceable UPI/card where possible and note the vehicle registration"
+      ],
+      "passenger_steps": [
+        "Ask the driver to start the meter before moving; verify the minimum fare and rate card.",
+        "Compare the route and fare with your map and the official rate card.",
+        "Request a receipt and report fraud to the transport authority or 112 if you feel threatened."
+      ],
+      "sources": [
+        {"name": "Karnataka Transport Department — fare and grievance information", "url": "https://transport.karnataka.gov.in/"},
+        {"name": "National Emergency Response Support System — 112", "url": "https://112.gov.in/"}
+      ],
+      "verification_note": "Use the official transport department grievance channel for your state; keep the vehicle registration and receipt."
+    },
+    {
+      "id": "night-surcharge-safety-advisory",
+      "title": "Night surcharge hours and late-night transit safety advisory",
+      "category": "night_advisory",
+      "cities": ["Bengaluru", "Mumbai", "Delhi", "Chennai", "Hyderabad", "Kolkata", "Pune", "India"],
+      "time_context": "night",
+      "anomaly_types": ["off_route", "detour", "long_stop", "meter_tampering", "fare_overcharge"],
+      "concepts": ["night", "fare", "auto", "cab", "helpline", "safety"],
+      "keywords": ["night", "late night", "midnight", "10 pm", "10:00 pm", "5 am", "5:00 am", "night surcharge", "night charge", "1.5x", "women", "safety", "1091", "181", "112"],
+      "summary": "In Bengaluru/Karnataka, auto-rickshaw night surcharge is 1.5× the meter fare from 10:00 PM to 5:00 AM (about ₹54 minimum for first 2 km; about ₹27/km thereafter). Night charges apply only within the notified window and must be shown on the meter/receipt. For late-night travel: use a verified app/prepaid counter, share your live trip, sit in the rear seat, and call 112 (emergency) or 181/1091 (women's helpline) if unsafe.",
+      "content": "Night surcharge rules vary by city and vehicle type, but in Karnataka/Bengaluru the notified auto-rickshaw night surcharge is 1.5 times the normal meter fare between 10:00 PM and 5:00 AM; normal day rates apply outside that window. Drivers sometimes apply a night rate early or inflate it beyond 1.5×, or add a separate 'night charge' on top of the multiplied meter — the multiplier is the night fare rule, not an arbitrary extra. For late-night trips prefer verified app rides or official prepaid counters, share your live trip with a trusted contact, check the vehicle registration, sit in the rear seat, and keep your phone charged. If you feel unsafe, call 112 (unified emergency) or 181/1091 (women's helpline).",
+      "rules": [
+        "Bengaluru auto night window: 10:00 PM to 5:00 AM",
+        "Night multiplier: 1.5× the meter fare (not an arbitrary extra charge)",
+        "Day rates resume at 5:00 AM",
+        "Late-night safety: verified app/prepaid counter, live trip share, rear seat, charged phone",
+        "Emergency 112; Women's Helpline 181 / 1091"
+      ],
+      "passenger_steps": [
+        "Check the time and meter card: night surcharge applies only from 10:00 PM to 5:00 AM.",
+        "Share your live trip with a trusted contact before starting a late-night ride.",
+        "Call 112 for immediate danger, or 181/1091 for women's helpline support."
+      ],
+      "sources": [
+        {"name": "The Hindu — Bengaluru auto fare and night surcharge revision", "url": "https://www.thehindu.com/news/national/karnataka/auto-fare-hike-effective-from-today-bengaluru-autorickshaws-must-upgrade-fare-meters-by-oct-31/article69879937.ece"},
+        {"name": "National Emergency Response Support System — 112", "url": "https://112.gov.in/"}
+      ],
+      "verification_note": "Night surcharge windows and multipliers differ by city/vehicle type; verify the local rate card."
+    },
+    {
+      "id": "route-detour-fare-padding-playbook",
+      "title": "Route detour, long-stop and fare-padding playbook",
+      "category": "scam_playbook",
+      "cities": ["Bengaluru", "Mumbai", "Delhi", "Chennai", "Hyderabad", "Kolkata", "Pune", "India"],
+      "time_context": "all",
+      "anomaly_types": ["off_route", "detour", "long_stop", "speed_anomaly"],
+      "concepts": ["detour", "safety", "helpline", "fare"],
+      "keywords": ["detour", "route", "off-route", "offroute", "deviation", "longer", "long route", "padding", "diversion", "wrong turn", "reversal", "stop", "stopped", "long stop", "airport", "highway", "isolated"],
+      "summary": "A route deviation can be normal traffic, road closure or construction — it is not proof of a scam. Persistent off-route movement, a long unscheduled stop, sudden heading reversals or unexplained long detours can indicate fare padding or a safety risk. Ask the driver calmly why the route changed, check your map, share your live trip with a trusted contact, and insist on the meter/official fare. If you feel unsafe, ask to stop in a well-lit public place and call 112.",
+      "content": "Wayora AI flags route deviations and kinematic anomalies to prompt a calm check-in, not to accuse the driver. Traffic congestion, diversions, construction or a road closure can legitimately move the vehicle outside the planned corridor. However, persistent off-route movement, a long unscheduled stop, sudden heading reversals/circling, or a trip distance far above the planned route can be used for fare padding or may signal a safety problem. Practical playbook: (1) ask the driver calmly why the route changed; (2) open your map and confirm the direction of travel; (3) share your live trip with a trusted contact; (4) insist on the meter or the app/prepaid fare and ask for an itemised receipt; (5) if the explanation is unclear or you feel unsafe, ask to stop at a well-lit public place and call 112, or 181/1091 for women's helpline support.",
+      "rules": [
+        "A deviation alone is not proof of a scam — verify road conditions first",
+        "Persistent off-route updates or long unscheduled stops justify a calm check-in",
+        "Insist on the meter/official prepaid/app fare; refuse unexplained flat cash fares",
+        "Share your live trip with a trusted contact if the route remains unclear",
+        "If unsafe, ask to stop in a well-lit public area and call 112 (or 181/1091)"
+      ],
+      "passenger_steps": [
+        "Ask the driver calmly whether there is a roadblock, traffic diversion or construction ahead.",
+        "Check your live map and share your trip with a trusted contact if the route stays off-course.",
+        "Refuse unexplained fare padding and call 112 if you feel unsafe."
+      ],
+      "sources": [
+        {"name": "National Emergency Response Support System — 112", "url": "https://112.gov.in/"},
+        {"name": "Karnataka Transport Department", "url": "https://transport.karnataka.gov.in/"}
+      ],
+      "verification_note": "This playbook supports passenger verification and does not replace emergency services or legal advice."
+    },
+    {
+      "id": "national-helplines-india",
+      "title": "Verified Indian emergency, women's safety and cyber-fraud helplines",
+      "category": "helpline",
+      "cities": ["India"],
+      "time_context": "all",
+      "anomaly_types": ["off_route", "detour", "long_stop", "speed_anomaly", "meter_tampering", "fare_overcharge", "sos"],
+      "concepts": ["helpline", "safety"],
+      "keywords": ["helpline", "emergency", "112", "100", "181", "1091", "108", "1930", "police", "sos", "help", "women", "ambulance", "cyber", "fraud", "complaint"],
+      "summary": "Verified national helplines in India: 112 (unified emergency — police, fire, ambulance), 181 (Women's Helpline), 1091 (Women Helpline), 100 (Police Control Room), 108 (Ambulance), 1930 (Cyber Financial Fraud Helpline). For immediate danger call 112; Wayora AI SOS is a passenger safety aid and does not replace official emergency dispatch.",
+      "content": "India's 112 is the unified Emergency Response Support System (ERSS) number connecting police, fire and ambulance services; it works across the country and can use your location to route the call. 181 is the national Women's Helpline for women in distress; 1091 is the Women Helpline; 100 reaches the Police Control Room; 108 is emergency medical/ambulance service; 1930 handles cyber financial fraud complaints. If you are in immediate danger, call 112 directly. Wayora AI's confirmed SOS alerts your consenting trusted contacts and displays nearby police directory listings, but it is not a direct police dispatch channel and never guarantees that help has arrived.",
+      "rules": [
+        "112 — Unified emergency (police, fire, ambulance)",
+        "181 — National Women's Helpline",
+        "1091 — Women Helpline",
+        "100 — Police Control Room",
+        "108 — Ambulance / emergency medical services",
+        "1930 — Cyber Financial Fraud Helpline"
+      ],
+      "passenger_steps": [
+        "Call 112 immediately for danger to life or safety.",
+        "Call 181 or 1091 for women's helpline support; call 1930 for cyber financial fraud.",
+        "Use Wayora AI SOS to alert consenting trusted contacts, but do not wait for an app alert in an emergency."
+      ],
+      "sources": [
+        {"name": "National Emergency Response Support System — 112", "url": "https://112.gov.in/"},
+        {"name": "Women Helpline — 181", "url": "https://wcd.nic.in/"}
+      ],
+      "verification_note": "Helpline numbers are national public services; local services and response times may vary."
+    },
+    {
+      "id": "mumbai-taxi-auto-prepaid-advisory",
+      "title": "Mumbai taxi and auto-rickshaw prepaid/meter advisory",
+      "category": "city_advisory",
+      "cities": ["Mumbai", "Bombay", "Maharashtra"],
+      "time_context": "night",
+      "anomaly_types": ["meter_tampering", "fare_overcharge", "off_route", "detour"],
+      "concepts": ["meter_tampering", "fare", "auto", "cab", "airport", "night"],
+      "keywords": ["mumbai", "bombay", "taxi", "auto", "meter", "prepaid", "airport", "night", "surcharge", "local train"],
+      "summary": "In Mumbai, use official prepaid taxi/auto counters at railway stations and the airport or verified app rides. Refuse flat cash fares and insist on the meter and rate card; night charges apply only within notified hours. Keep the receipt, verify the vehicle registration, and call 112 if you feel unsafe or the driver takes a long detour.",
+      "content": "Mumbai taxis and auto-rickshaws are required to use electronic meters with the official rate card; prepaid taxi counters are available at major railway stations and the airport. Passengers report touts claiming prepaid counters are closed, fixed cash fares, meter tampering, and long detours around airport/station areas. Use the official prepaid counter or a verified app booking, match the vehicle registration, check the meter starts at the minimum fare, ask for a receipt, and keep your map open. If a driver refuses the meter or demands extra cash, note the registration and call the transport grievance line or 112 if you feel threatened.",
+      "rules": [
+        "Use official prepaid counters or verified app rides with OTP",
+        "Refuse flat cash fares; insist on the electronic meter and rate card",
+        "Night charges apply only in notified hours and must match the meter/receipt",
+        "Keep the receipt and note the vehicle registration"
+      ],
+      "passenger_steps": [
+        "Use the official prepaid counter or app booking; ignore touts.",
+        "Verify the meter starts at the minimum fare and keep your map open.",
+        "Call 112 if you feel unsafe; report overcharging with the vehicle registration."
+      ],
+      "sources": [
+        {"name": "Government of Maharashtra — Transport Department", "url": "https://transport.maharashtra.gov.in/"},
+        {"name": "National Emergency Response Support System — 112", "url": "https://112.gov.in/"}
+      ],
+      "verification_note": "Verify the current Maharashtra taxi/auto fare card and prepaid counter locations locally."
+    },
+    {
+      "id": "delhi-taxi-auto-airport-advisory",
+      "title": "Delhi taxi/auto and airport prepaid counter advisory",
+      "category": "city_advisory",
+      "cities": ["Delhi", "New Delhi", "NCR", "Gurugram", "Noida"],
+      "time_context": "night",
+      "anomaly_types": ["meter_tampering", "fare_overcharge", "off_route", "detour"],
+      "concepts": ["meter_tampering", "fare", "auto", "cab", "airport", "night"],
+      "keywords": ["delhi", "new delhi", "airport", "igi", "taxi", "auto", "prepaid", "meter", "night", "surcharge", "toll"],
+      "summary": "At Delhi/NCR airports and railway stations, use official prepaid taxi counters or verified app rides. Touts often claim prepaid counters are closed or quote fixed cash fares instead of the meter. Check the meter/rate card, verify the vehicle registration, keep the receipt, and insist on itemised tolls. Call 112 in an emergency.",
+      "content": "Delhi and NCR airports/railway stations have official prepaid taxi counters and app-based ride pickups; auto-rickshaws and taxis are required to use meters/rate cards. Common complaints include touts claiming counters are closed, flat cash fares, tampered meters, unnecessary toll or airport charges, and long detours. Use official counters or verified app bookings, confirm the vehicle registration and driver details, verify the meter starts at the minimum fare, ask for an itemised receipt, and share your live trip with a trusted contact. If you feel unsafe or are pressured, call 112.",
+      "rules": [
+        "Use official prepaid taxi counters or verified app rides at airports/stations",
+        "Refuse flat cash fares; check the meter and official rate card",
+        "Tolls and airport charges should be itemised and receipt-backed",
+        "Verify vehicle registration and share your live trip"
+      ],
+      "passenger_steps": [
+        "Use the official prepaid counter or app pickup; ignore touts claiming counters are closed.",
+        "Check the meter and registration before starting; keep the receipt.",
+        "Call 112 if you feel unsafe or the driver refuses the meter."
+      ],
+      "sources": [
+        {"name": "Government of NCT of Delhi — Transport Department", "url": "https://transport.delhi.gov.in/"},
+        {"name": "National Emergency Response Support System — 112", "url": "https://112.gov.in/"}
+      ],
+      "verification_note": "Verify current Delhi taxi/auto fare cards and airport prepaid counter rules locally."
+    },
+    {
+      "id": "metro-city-transit-safety-advisory",
+      "title": "Indian metro and city transit safety advisory (Namma Metro, Delhi Metro, local transit)",
+      "category": "metro_advisory",
+      "cities": ["Bengaluru", "Delhi", "Mumbai", "Chennai", "Hyderabad", "Kolkata", "Pune", "India"],
+      "time_context": "all",
+      "anomaly_types": ["off_route", "detour", "long_stop", "safety"],
+      "concepts": ["metro", "safety", "helpline"],
+      "keywords": ["metro", "namma metro", "delhi metro", "local train", "bus", "vayu vajra", "station", "transit", "security", "helpline", "platform", "last mile", "auto stand"],
+      "summary": "For metro and city transit in India: use official station exits and authorised auto/taxi stands or app pickups, especially at night; keep valuables secure; follow station security/helpline instructions. At Bengaluru Namma Metro, Delhi Metro and other metro networks, station staff and official helpline/security numbers can assist with lost items or unsafe situations. For last-mile autos/cabs, insist on the meter/official prepaid fare and call 112 in an emergency.",
+      "content": "Metro and city transit systems in India (including Bengaluru Namma Metro, Delhi Metro, Chennai Metro, Hyderabad Metro, Mumbai Metro/local trains, Kolkata Metro and BMTC/airport buses) have station staff, security personnel and official helpline/security numbers. For safe last-mile connections, exit through the official station exit to an authorised auto/taxi stand or book a verified app ride; avoid unlicensed touts near exits, especially late at night. Keep bags zipped and valuables secure, note the coach/station, and report suspicious activity or harassment to station security or call 112. For fare disputes with last-mile autos/cabs, insist on the meter/prepaid fare, keep the receipt, and note the vehicle registration.",
+      "rules": [
+        "Use official station exits and authorised auto/taxi stands or verified app pickups",
+        "Report harassment, theft or unsafe situations to station security/staff or call 112",
+        "Keep valuables secure and note station/coach details",
+        "For last-mile autos/cabs, insist on meter or official prepaid fare"
+      ],
+      "passenger_steps": [
+        "Exit through the official station exit and use the authorised taxi/auto stand or app pickup.",
+        "Ask station staff/security for help or call 112 if you feel unsafe.",
+        "For last-mile rides, check the meter/prepaid slip and share your live trip."
+      ],
+      "sources": [
+        {"name": "Namma Metro — official passenger information", "url": "https://english.bmrc.co.in/"},
+        {"name": "Delhi Metro Rail Corporation — official passenger information", "url": "https://www.delhimetrorail.com/"}
+      ],
+      "verification_note": "Metro helpline numbers and operating rules vary by network; check official station/website information."
+    },
+    {
+      "id": "app-based-ride-safety-advisory",
+      "title": "App-based cab/auto ride safety and OTP advisory",
+      "category": "app_ride_advisory",
+      "cities": ["Bengaluru", "Mumbai", "Delhi", "Chennai", "Hyderabad", "Kolkata", "Pune", "India"],
+      "time_context": "all",
+      "anomaly_types": ["off_route", "detour", "long_stop", "meter_tampering", "fare_overcharge"],
+      "concepts": ["cab", "auto", "safety", "detour", "helpline"],
+      "keywords": ["ola", "uber", "rapido", "namma yatri", "app", "otp", "booking", "ride", "driver", "vehicle", "registration", "route", "fare breakup", "in-app support", "cancel", "cash"],
+      "summary": "For app-based cabs/autos (Ola, Uber, Rapido, Namma Yatri and similar): match the vehicle registration and driver details, share the OTP only with the assigned driver, check the route and fare estimate in the app, and don't cancel and pay cash to a driver who asks you to bypass the platform. Use in-app support/SOS and call 112 if you feel unsafe.",
+      "content": "App-based ride-hailing and auto platforms display the fare estimate/breakup, driver details, vehicle registration and an OTP before the trip. Common scam/safety patterns: a driver asks you to cancel the booking and pay cash at a higher 'fixed fare', picks up without matching the registration, takes a long detour while claiming traffic, or asks for extra toll/AC/night charges outside the app. Verify the registration and driver name before entering, share the OTP only with the assigned driver, keep the in-app map open, use in-app trip sharing and support/SOS, and refuse cash-only off-platform requests. If you feel unsafe, ask to stop in a public place and call 112.",
+      "rules": [
+        "Match vehicle registration, driver name and OTP before entering",
+        "Do not cancel the booking to pay a driver's cash 'fixed fare'",
+        "Check the in-app route and fare breakup; tolls should be itemised",
+        "Use in-app trip share and SOS/support; call 112 if unsafe"
+      ],
+      "passenger_steps": [
+        "Verify the number plate and driver details against the app before entering.",
+        "Keep the in-app map and fare breakup open; refuse off-platform cash demands.",
+        "Use in-app SOS/support or call 112 if you feel unsafe."
+      ],
+      "sources": [
+        {"name": "National Emergency Response Support System — 112", "url": "https://112.gov.in/"}
+      ],
+      "verification_note": "Support and SOS features differ by app; check the in-app safety section."
+    }
+  ]
+}

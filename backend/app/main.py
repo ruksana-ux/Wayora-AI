@@ -1,4 +1,5 @@
-import json, uuid, logging
+import json, time, uuid, logging
+from collections import deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Depends
@@ -6,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from .config import settings
-from .db import init_db, get_db, User, Trip, TrustedContact, TripShare, AuditEvent, DeviceToken
+from .db import init_db, get_db, SessionLocal, User, Trip, TrustedContact, TripShare, AuditEvent, DeviceToken
 from .auth import hash_password, verify_password, create_access_token, get_optional_user, get_current_user, assert_owner
 from .schemas import (
     UserRegister,
@@ -38,6 +39,8 @@ from .push import is_high_priority_risk, normalize_risk_level, summarize_push_re
 from .copilot import generate_copilot_guidance
 from .places import nearby_police, get_emergency_numbers
 from .ride_adapters import get_ride_adapter, list_supported_platforms
+from .ml_anomaly import analyze_kinematic_anomaly
+from .metrics import metrics
 
 logging.basicConfig(level=logging.INFO)
 
@@ -56,6 +59,8 @@ last_point: dict[str, tuple[float, float, datetime]] = {}
 deviation_counts: dict[str, int] = {}
 trip_distance_m: dict[str, float] = {}
 last_push_state: dict[str, tuple[str, datetime]] = {}
+trip_telemetry_history: dict[str, deque] = {}
+TELEMETRY_HISTORY_MAXLEN = 30
 PUSH_COOLDOWN_SECONDS = 60
 
 audit_logger = logging.getLogger("wayora.audit")
@@ -63,6 +68,11 @@ audit_logger = logging.getLogger("wayora.audit")
 @app.get("/health")
 async def health():
     return {"status":"ok", "service":"Wayora AI", "environment":settings.app_env, "auth_required": settings.require_auth}
+
+@app.get("/api/metrics")
+async def get_metrics():
+    """Live in-memory observability snapshot (latency percentiles, WS, trips, alerts)."""
+    return metrics.snapshot()
 
 @app.post("/api/auth/register")
 async def register(body: UserRegister, db: AsyncSession = Depends(get_db)):
@@ -207,6 +217,7 @@ async def create_trip(body: TripCreate, db: AsyncSession = Depends(get_db), curr
     db.add(trip)
     db.add(AuditEvent(trip_id=trip_id, event_type="trip_started", detail=f"Trip started to {body.destination_label}"))
     await db.commit()
+    metrics.record_trip_started(trip_id)
     return {"trip_id":trip_id, "status":"active", "destination_label":body.destination_label, "solo_mode":body.solo_mode,
             "route_distance_m":route["distance_m"],
             "route_duration_s":route["duration_s"], "route_geometry":[p.model_dump() for p in route["geometry"]],
@@ -243,6 +254,8 @@ async def complete_trip(trip_id: str, db: AsyncSession = Depends(get_db), curren
     deviation_counts.pop(trip_id, None)
     trip_distance_m.pop(trip_id, None)
     last_push_state.pop(trip_id, None)
+    trip_telemetry_history.pop(trip_id, None)
+    metrics.record_trip_completed(trip_id)
     payload = {"type": "trip_completed", "trip_id": trip_id, "status": "completed"}
     await broadcast(trip_id, payload)
     return payload
@@ -272,6 +285,31 @@ async def process_telemetry_point(trip: Trip, point: GPSPoint, db: AsyncSession)
         deviation_counts[point.trip_id] = deviation_counts.get(point.trip_id, 0) + 1
     else:
         deviation_counts[point.trip_id] = 0
+
+    history = trip_telemetry_history.get(point.trip_id)
+    if history is None:
+        history = deque(maxlen=TELEMETRY_HISTORY_MAXLEN)
+        trip_telemetry_history[point.trip_id] = history
+    history.append(
+        {
+            "lat": point.lat,
+            "lng": point.lng,
+            "speed_mps": point.speed_mps,
+            "heading": point.heading,
+            "recorded_at": now,
+            "deviation_m": deviation,
+        }
+    )
+    ml_result = analyze_kinematic_anomaly(
+        history,
+        deviation_m=deviation,
+        consecutive_deviations=deviation_counts[point.trip_id],
+        stopped_seconds=stopped_seconds,
+        actual_distance_m=trip_distance_m.get(point.trip_id, 0.0),
+        planned_distance_m=trip.route_distance_m or 0.0,
+        now=now,
+    )
+
     risk = assess_point(
         point,
         route,
@@ -282,6 +320,7 @@ async def process_telemetry_point(trip: Trip, point: GPSPoint, db: AsyncSession)
         consecutive_deviations=deviation_counts[point.trip_id],
         actual_distance_m=trip_distance_m.get(point.trip_id, 0.0),
         planned_distance_m=trip.route_distance_m,
+        ml_anomaly=ml_result,
     )
     result = {
         "type": "telemetry_result",
@@ -289,12 +328,14 @@ async def process_telemetry_point(trip: Trip, point: GPSPoint, db: AsyncSession)
         "lat": point.lat,
         "lng": point.lng,
         **risk,
+        "kinematic_features": ml_result.get("kinematic_features", {}),
         "recorded_at": now.isoformat(),
     }
     if risk["persistent_deviation"] or (trip.solo_mode and stopped_seconds >= settings.stopped_alert_seconds):
         result["type"] = "safety_alert"
         result["message"] = "A route or stop anomaly needs your attention. Check your surroundings and confirm whether you are safe."
         result = enrich_alert_payload(result, solo_mode=trip.solo_mode)
+        metrics.record_alert_dispatched(risk["risk_level"])
         db.add(AuditEvent(trip_id=trip.id, event_type="route_or_stop_alert", detail=json.dumps(result)))
         await db.commit()
     elif risk["risk_score"] >= 35:
@@ -310,10 +351,13 @@ async def process_telemetry_point(trip: Trip, point: GPSPoint, db: AsyncSession)
 
 @app.post("/api/telemetry")
 async def telemetry(point: GPSPoint, db: AsyncSession = Depends(get_db)):
+    started = time.perf_counter()
     trip = await db.get(Trip, point.trip_id)
     if not trip or trip.status != "active":
         raise HTTPException(404, "Active trip not found")
-    return await process_telemetry_point(trip, point, db)
+    result = await process_telemetry_point(trip, point, db)
+    metrics.record_gps_ingestion((time.perf_counter() - started) * 1000.0)
+    return result
 
 @app.post("/api/trips/{trip_id}/simulate")
 async def simulate_trip(trip_id: str, body: SimulationRequest, db: AsyncSession = Depends(get_db)):
@@ -324,6 +368,7 @@ async def simulate_trip(trip_id: str, body: SimulationRequest, db: AsyncSession 
     deviation_counts.pop(trip_id, None)
     trip_distance_m.pop(trip_id, None)
     last_push_state.pop(trip_id, None)
+    trip_telemetry_history.pop(trip_id, None)
     route = [Coordinate(**p) for p in json.loads(trip.route_json)]
     raw_points = generate_simulation_points(route, body.scenario)
     results = []
@@ -472,6 +517,7 @@ async def sos(trip_id: str, body: SOSRequest, db: AsyncSession = Depends(get_db)
     event = AuditEvent(trip_id=trip_id, event_type="user_sos", detail=f"[{body.tier}] {body.reason}")
     db.add(event)
     await db.commit()
+    metrics.record_alert_dispatched("high")
     contact_stmt = select(TrustedContact).where(TrustedContact.owner_id == current_user.id) if current_user else select(TrustedContact).where(TrustedContact.owner_id.is_(None))
     contacts = (await db.execute(contact_stmt)).scalars().all()
     message = f"Wayora AI SOS: passenger requested help. Trip ID: {trip_id}. Contact the passenger directly. This alert is not a police dispatch."
@@ -610,6 +656,7 @@ async def import_platform_ride(
     db.add(trip)
     db.add(AuditEvent(trip_id=trip_id, event_type="platform_ride_imported", detail=f"Imported from {normalized.platform} ({normalized.external_ride_id})"))
     await db.commit()
+    metrics.record_trip_started(trip_id)
     return {
         "trip_id": trip_id,
         "status": "active",
@@ -652,15 +699,71 @@ async def copilot_guidance(body: CopilotRequest, db: AsyncSession = Depends(get_
         reasons=body.reasons,
         question=body.question,
         solo_mode=solo_mode,
+        city=body.city,
+        hour=body.hour,
+        anomaly_type=body.anomaly_type,
+        ml_anomaly_score=body.ml_anomaly_score,
+        contributing_factors=body.contributing_factors,
     )
 
 @app.websocket("/ws/trips/{trip_id}")
 async def trip_socket(websocket: WebSocket, trip_id: str):
     await websocket.accept()
     connections.setdefault(trip_id, set()).add(websocket)
-    await websocket.send_json({"type": "ws_connected", "trip_id": trip_id, "message": "Live safety stream connected."})
+    metrics.ws_connected()
     try:
+        await websocket.send_json({"type": "ws_connected", "trip_id": trip_id, "message": "Live safety stream connected."})
         while True:
-            await websocket.receive_text()
+            raw = await websocket.receive_text()
+            if not raw or not raw.lstrip().startswith("{"):
+                continue
+            try:
+                data = json.loads(raw)
+            except (json.JSONDecodeError, TypeError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            if data.get("type") == "ping":
+                await websocket.send_json({"type": "pong", "trip_id": trip_id})
+                continue
+            if "lat" not in data or "lng" not in data:
+                continue
+            # Allow GPS points to be streamed directly over the WebSocket.
+            started = time.perf_counter()
+            try:
+                async with SessionLocal() as session:
+                    trip = await session.get(Trip, trip_id)
+                    if not trip or trip.status != "active":
+                        await websocket.send_json(
+                            {"type": "ws_error", "trip_id": trip_id, "detail": "Active trip not found"}
+                        )
+                        continue
+                    point_fields = {
+                        key: data[key]
+                        for key in ("lat", "lng", "speed_mps", "accuracy_m", "heading", "recorded_at")
+                        if key in data and data[key] is not None
+                    }
+                    try:
+                        point = GPSPoint(trip_id=trip_id, **point_fields)
+                    except Exception as exc:
+                        await websocket.send_json(
+                            {"type": "ws_error", "trip_id": trip_id, "detail": f"Invalid GPS point: {exc}"}
+                        )
+                        continue
+                    await process_telemetry_point(trip, point, session)
+                    metrics.record_gps_ingestion((time.perf_counter() - started) * 1000.0)
+            except Exception:
+                audit_logger.exception("WebSocket telemetry processing failed for trip %s", trip_id)
+                try:
+                    await websocket.send_json(
+                        {"type": "ws_error", "trip_id": trip_id, "detail": "Telemetry processing failed"}
+                    )
+                except Exception:
+                    pass
     except WebSocketDisconnect:
+        pass
+    finally:
         connections.get(trip_id, set()).discard(websocket)
+        if not connections.get(trip_id):
+            connections.pop(trip_id, None)
+        metrics.ws_disconnected()

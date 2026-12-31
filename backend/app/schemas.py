@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from typing import Optional, Literal
+from typing import Any, Optional, Literal
 from pydantic import BaseModel, Field
 
 def utcnow():
@@ -57,6 +57,11 @@ class CopilotRequest(BaseModel):
     deviation_m: float = Field(default=0.0, ge=0)
     reasons: list[str] = []
     solo_mode: bool = False
+    city: Optional[str] = Field(default=None, max_length=80)
+    hour: Optional[int] = Field(default=None, ge=0, le=23)
+    anomaly_type: Optional[str] = Field(default=None, max_length=60)
+    ml_anomaly_score: Optional[int] = Field(default=None, ge=0, le=100)
+    contributing_factors: list[Any] = []
 
 class UserRegister(BaseModel):
     email: str = Field(min_length=5, max_length=160)

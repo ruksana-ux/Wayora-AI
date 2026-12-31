@@ -6,14 +6,24 @@ from .push import dispatch_high_priority_push, is_high_priority_risk
 logger = logging.getLogger("wayora.alerts")
 
 
-def enrich_alert_payload(payload: dict, solo_mode: bool = False) -> dict:
-    """Attach calm co-pilot guidance to a deterministic telemetry/alert payload."""
+def enrich_alert_payload(
+    payload: dict,
+    solo_mode: bool = False,
+    *,
+    city: str | None = None,
+    hour: int | None = None,
+) -> dict:
+    """Attach calm, locally grounded co-pilot guidance to an alert payload."""
     guidance = generate_copilot_guidance(
         risk_score=int(payload.get("risk_score", 0)),
         risk_level=str(payload.get("risk_level", "low")),
         deviation_m=float(payload.get("deviation_m", 0.0)),
         reasons=payload.get("reasons", []),
         solo_mode=solo_mode,
+        city=city or payload.get("city"),
+        hour=hour,
+        ml_anomaly_score=payload.get("ml_anomaly_score"),
+        contributing_factors=payload.get("contributing_factors"),
     )
     return {**payload, "copilot_guidance": guidance}
 
