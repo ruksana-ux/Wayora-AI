@@ -54,6 +54,21 @@ export async function getLocationConsent(): Promise<LocationConsentRecord | null
   }
 }
 
+/**
+ * Strict Play Store gate: background location may only be requested after the
+ * passenger has explicitly accepted the prominent disclosure. Merely viewing
+ * or dismissing the disclosure ("Not Now") never satisfies this gate.
+ */
+export function isBackgroundLocationAllowed(
+  consent: Pick<LocationConsentRecord, 'status'> | null | undefined,
+): boolean {
+  return consent?.status === 'accepted';
+}
+
+export async function hasAcceptedLocationDisclosure(): Promise<boolean> {
+  return isBackgroundLocationAllowed(await getLocationConsent());
+}
+
 async function persistLocationConsent(record: LocationConsentRecord): Promise<void> {
   await AsyncStorage.setItem(LOCATION_DISCLOSURE_STORAGE_KEY, JSON.stringify(record));
 }
@@ -78,13 +93,18 @@ export default function LocationDisclosureModal({
     setBusy(true);
     setErrorMessage(null);
     try {
+      // Only this explicit "Accept & Continue" press grants permission to request
+      // ACCESS_BACKGROUND_LOCATION. Viewing or dismissing the modal never does.
+      const explicitAcceptance = { status: 'accepted' as const };
+      const backgroundAllowed = isBackgroundLocationAllowed(explicitAcceptance);
+
       // Prominent disclosure is shown first. Only now do we trigger the OS dialogs:
       // foreground location first, then background location.
       const foreground = await Location.requestForegroundPermissionsAsync();
       const foregroundGranted = foreground.status === 'granted';
 
       let backgroundGranted = false;
-      if (foregroundGranted) {
+      if (foregroundGranted && backgroundAllowed) {
         const background = await Location.requestBackgroundPermissionsAsync();
         backgroundGranted = background.status === 'granted';
       }

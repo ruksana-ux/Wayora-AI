@@ -2,6 +2,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { API_BASE_URL } from '../config/api';
+import {
+  getLocationConsent,
+  isBackgroundLocationAllowed,
+} from '../components/LocationDisclosureModal';
 import { handleTelemetryUploadFailure } from './offlineSmsFallback';
 
 export { API_BASE_URL };
@@ -13,6 +17,7 @@ export const FOREGROUND_NOTIFICATION_BODY = 'Wayora AI is actively monitoring yo
 
 export const MAX_ACCURACY_METERS = 25;
 export const MIN_MOVEMENT_METERS = 5;
+export const MIN_STATIONARY_SPEED_MPS = 0.5;
 export const ON_ROUTE_INTERVAL_MS = 20_000;
 export const HIGH_PRECISION_INTERVAL_MS = 5_000;
 export const OFF_ROUTE_THRESHOLD_METERS = 120;
@@ -119,6 +124,7 @@ export function haversineMeters(a: CoordinateLike, b: CoordinateLike): number {
 /**
  * Adaptive GPS drift filter:
  * - reject readings with accuracy worse than 25m (or missing accuracy)
+ * - reject stationary jitter when reported speed is below 0.5 m/s
  * - reject stationary drift smaller than 5m from the last accepted point
  */
 export function validateLocationSample(
@@ -141,6 +147,13 @@ export function validateLocationSample(
     return null;
   }
 
+  const rawSpeed = location.coords.speed;
+  const hasReportedSpeed =
+    rawSpeed !== null && rawSpeed !== undefined && Number.isFinite(rawSpeed) && rawSpeed >= 0;
+  if (hasReportedSpeed && rawSpeed < MIN_STATIONARY_SPEED_MPS) {
+    return null;
+  }
+
   if (previous) {
     const driftedMeters = haversineMeters(previous, { lat, lng });
     if (driftedMeters < MIN_MOVEMENT_METERS) {
@@ -148,9 +161,7 @@ export function validateLocationSample(
     }
   }
 
-  const rawSpeed = location.coords.speed;
-  const speed =
-    rawSpeed !== null && Number.isFinite(rawSpeed) && rawSpeed >= 0 ? rawSpeed : 0;
+  const speed = hasReportedSpeed ? rawSpeed : 0;
 
   return {
     lat,
@@ -304,6 +315,10 @@ async function recordTaskError(message: string): Promise<void> {
 }
 
 async function handleBackgroundLocation(location: Location.LocationObject): Promise<void> {
+  const consent = await getLocationConsent();
+  if (!isBackgroundLocationAllowed(consent)) {
+    return;
+  }
   const tripId = await AsyncStorage.getItem(ACTIVE_TRIP_STORAGE_KEY);
   if (!tripId) {
     return;
@@ -406,6 +421,13 @@ async function handleBackgroundLocation(location: Location.LocationObject): Prom
 }
 
 export async function startTripTracking(tripId: string): Promise<TrackingSnapshot> {
+  const consent = await getLocationConsent();
+  if (!isBackgroundLocationAllowed(consent)) {
+    throw new Error(
+      'Explicitly accept the location disclosure before starting background trip monitoring.',
+    );
+  }
+
   const [foreground, background] = await Promise.all([
     Location.getForegroundPermissionsAsync(),
     Location.getBackgroundPermissionsAsync(),

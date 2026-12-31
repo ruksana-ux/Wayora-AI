@@ -478,6 +478,14 @@ def retrieve_advisories(
     )
 
 
+def get_advisory_by_id(advisory_id: str) -> dict[str, Any] | None:
+    """Return a copy of one local advisory record (or None when not found)."""
+    for doc in _get_index().docs:
+        if doc.get("id") == advisory_id:
+            return dict(doc)
+    return None
+
+
 def get_helplines() -> list[dict[str, Any]]:
     return list(_get_index().helplines)
 

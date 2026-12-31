@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from .config import settings
 from .db import init_db, get_db, SessionLocal, User, Trip, TrustedContact, TripShare, AuditEvent, DeviceToken
 from .auth import hash_password, verify_password, create_access_token, get_optional_user, get_current_user, assert_owner
@@ -37,10 +37,11 @@ from .alerts import (
 )
 from .push import is_high_priority_risk, normalize_risk_level, summarize_push_result, mask_token
 from .copilot import generate_copilot_guidance
-from .places import nearby_police, get_emergency_numbers
+from .places import nearby_police, nearby_safe_havens, get_emergency_numbers
 from .ride_adapters import get_ride_adapter, list_supported_platforms
 from .ml_anomaly import analyze_kinematic_anomaly
 from .metrics import metrics
+from .fare_audit import build_fare_audit_receipt, normalize_vehicle_type
 
 logging.basicConfig(level=logging.INFO)
 
@@ -239,6 +240,104 @@ async def get_trip(trip_id: str, db: AsyncSession = Depends(get_db), current_use
         "route_geometry": json.loads(trip.route_json),
         "message": "Trip loaded.",
     }
+
+@app.get("/api/trips/{trip_id}/fare-audit")
+async def get_trip_fare_audit(
+    trip_id: str,
+    vehicle_type: str = "auto",
+    actual_fare: float | None = None,
+    actual_distance_m: float | None = None,
+    actual_duration_s: float | None = None,
+    traffic_congestion_ratio: float | None = None,
+    documented_diversion: bool = False,
+    waiting_minutes: float = 0.0,
+    tolls_and_fees_inr: float = 0.0,
+    hour: int | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(get_optional_user),
+):
+    """Return a traffic-aware, tamper-evident Trip Fare & Route Audit Receipt."""
+    trip = await db.get(Trip, trip_id)
+    if not trip:
+        raise HTTPException(404, "Trip not found")
+    assert_owner(trip.owner_id, current_user)
+    try:
+        normalize_vehicle_type(vehicle_type)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    if actual_fare is not None and actual_fare < 0:
+        raise HTTPException(422, "actual_fare must be non-negative")
+    if actual_distance_m is not None and actual_distance_m < 0:
+        raise HTTPException(422, "actual_distance_m must be non-negative")
+    if actual_duration_s is not None and actual_duration_s < 0:
+        raise HTTPException(422, "actual_duration_s must be non-negative")
+    if traffic_congestion_ratio is not None and traffic_congestion_ratio < 1.0:
+        raise HTTPException(422, "traffic_congestion_ratio must be >= 1.0")
+    if waiting_minutes < 0:
+        raise HTTPException(422, "waiting_minutes must be non-negative")
+    if tolls_and_fees_inr < 0:
+        raise HTTPException(422, "tolls_and_fees_inr must be non-negative")
+    if hour is not None and not 0 <= hour <= 23:
+        raise HTTPException(422, "hour must be an IST hour between 0 and 23")
+
+    history = trip_telemetry_history.get(trip_id)
+    history_points = list(history) if history else []
+
+    if actual_distance_m is None:
+        tracked = trip_distance_m.get(trip_id)
+        if tracked is not None and tracked > 0:
+            actual_distance_m = tracked
+            distance_source = "live_trip_tracking"
+        else:
+            actual_distance_m = trip.route_distance_m
+            distance_source = "planned_route_fallback"
+    else:
+        distance_source = "request_override"
+
+    if actual_duration_s is not None:
+        duration_source = "request_override"
+    elif traffic_congestion_ratio is not None:
+        actual_duration_s = (trip.route_duration_s or 0.0) * traffic_congestion_ratio
+        duration_source = "traffic_ratio_estimate"
+    else:
+        span_s = 0.0
+        if len(history_points) >= 2:
+            try:
+                span_s = (
+                    history_points[-1]["recorded_at"] - history_points[0]["recorded_at"]
+                ).total_seconds()
+            except Exception:
+                span_s = 0.0
+        if span_s > 0:
+            actual_duration_s = span_s
+            duration_source = "live_telemetry_span"
+        else:
+            actual_duration_s = trip.route_duration_s or 0.0
+            duration_source = "planned_route_fallback"
+
+    receipt = build_fare_audit_receipt(
+        trip_id=trip.id,
+        planned_distance_m=trip.route_distance_m or 0.0,
+        planned_duration_s=trip.route_duration_s or 0.0,
+        vehicle_type=vehicle_type,
+        actual_distance_m=actual_distance_m,
+        actual_duration_s=actual_duration_s,
+        actual_fare_inr=actual_fare,
+        traffic_congestion_ratio=traffic_congestion_ratio,
+        documented_diversion=documented_diversion,
+        waiting_minutes=waiting_minutes,
+        tolls_and_fees_inr=tolls_and_fees_inr,
+        hour_ist=hour,
+        destination_label=trip.destination_label,
+        origin={"lat": trip.origin_lat, "lng": trip.origin_lng},
+        destination={"lat": trip.destination_lat, "lng": trip.destination_lng},
+        trip_status=trip.status,
+        distance_source=distance_source,
+        duration_source=duration_source,
+        telemetry_point_count=len(history_points),
+    )
+    return receipt
+
 
 @app.post("/api/trips/{trip_id}/complete")
 async def complete_trip(trip_id: str, db: AsyncSession = Depends(get_db), current_user: User | None = Depends(get_optional_user)):
@@ -488,6 +587,92 @@ async def delete_contact(contact_id: int, db: AsyncSession = Depends(get_db), cu
     await db.commit()
     return {"deleted": True, "id": contact_id}
 
+async def _delete_user_data_scope(db: AsyncSession, owner_id: str | None) -> dict:
+    """Permanently delete all persisted data owned by an authenticated or anonymous scope."""
+    if owner_id is None:
+        trip_scope = Trip.owner_id.is_(None)
+        contact_scope = TrustedContact.owner_id.is_(None)
+        device_scope = DeviceToken.user_id.is_(None)
+    else:
+        trip_scope = Trip.owner_id == owner_id
+        contact_scope = TrustedContact.owner_id == owner_id
+        device_scope = DeviceToken.user_id == owner_id
+
+    trip_ids = list((await db.execute(select(Trip.id).where(trip_scope))).scalars().all())
+    deleted_shares = 0
+    deleted_audit_events = 0
+    if trip_ids:
+        share_result = await db.execute(delete(TripShare).where(TripShare.trip_id.in_(trip_ids)))
+        audit_result = await db.execute(delete(AuditEvent).where(AuditEvent.trip_id.in_(trip_ids)))
+        deleted_shares = max(0, share_result.rowcount or 0)
+        deleted_audit_events = max(0, audit_result.rowcount or 0)
+
+    trips_result = await db.execute(delete(Trip).where(trip_scope))
+    contacts_result = await db.execute(delete(TrustedContact).where(contact_scope))
+    devices_result = await db.execute(delete(DeviceToken).where(device_scope))
+    deleted_user_account = 0
+    if owner_id is not None:
+        user_result = await db.execute(delete(User).where(User.id == owner_id))
+        deleted_user_account = max(0, user_result.rowcount or 0)
+    await db.commit()
+
+    # Clear live in-memory caches so deleted trips cannot resurface via share/WS paths.
+    for tid in trip_ids:
+        last_point.pop(tid, None)
+        deviation_counts.pop(tid, None)
+        trip_distance_m.pop(tid, None)
+        last_push_state.pop(tid, None)
+        trip_telemetry_history.pop(tid, None)
+        connections.pop(tid, None)
+
+    return {
+        "trips": max(0, trips_result.rowcount or 0),
+        "trusted_contacts": max(0, contacts_result.rowcount or 0),
+        "trip_shares": deleted_shares,
+        "audit_events": deleted_audit_events,
+        "device_tokens": max(0, devices_result.rowcount or 0),
+        "user_account": deleted_user_account,
+    }
+
+
+@app.delete("/api/users/me/data")
+async def delete_my_data(
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(get_optional_user),
+):
+    """Permanently delete all stored Wayora AI data for the requesting user/device scope.
+
+    Authenticated requests delete only that account's trips, trusted contacts,
+    trip shares, audit events, push device tokens and account row. Unauthenticated
+    requests delete only the anonymous (owner_id NULL) workspace records. Deleting
+    another user's data is impossible because the scope is always derived from the
+    verified bearer token, never from a request body.
+    """
+    if current_user is None and settings.require_auth:
+        raise HTTPException(401, "Authentication required")
+    scope = "authenticated_user" if current_user else "anonymous"
+    owner_id = current_user.id if current_user else None
+    counts = await _delete_user_data_scope(db, owner_id)
+    audit_logger.info(
+        "event=user_data_deleted scope=%s user_id=%s counts=%s",
+        scope,
+        owner_id,
+        json.dumps(counts, sort_keys=True),
+    )
+    return {
+        "deleted": True,
+        "scope": scope,
+        "user_id": owner_id,
+        "deleted_counts": counts,
+        "retention_note": "In-memory live trip caches for deleted trips were cleared. Backup copies, if any, expire under the documented retention window.",
+        "message": (
+            "All stored Wayora AI data for this scope was permanently deleted, including GPS trip "
+            "records, trusted contacts, shared-trip links, audit events, push device tokens and the "
+            "account (when authenticated)."
+        ),
+    }
+
+
 @app.post("/api/trips/{trip_id}/sos/deterrent")
 async def sos_deterrent_mode(trip_id: str, body: DeterrentCallRequest, db: AsyncSession = Depends(get_db)):
     if body.trip_id != trip_id:
@@ -667,9 +852,6 @@ async def import_platform_ride(
         "route_duration_s": route["duration_s"],
         "route_geometry": [p.model_dump() for p in route["geometry"]],
     }
-async def emergency_numbers(country: str = "IN"):
-    return get_emergency_numbers(country)
-
 @app.get("/api/places/police")
 async def police(lat: float, lng: float, radius_m: int = 5000, country: str = "IN"):
     if not -90 <= lat <= 90 or not -180 <= lng <= 180:
@@ -684,6 +866,52 @@ async def police(lat: float, lng: float, radius_m: int = 5000, country: str = "I
         }
     except Exception:
         raise HTTPException(502, "Police listing service unavailable")
+
+@app.get("/api/safe-havens")
+async def safe_havens(
+    lat: float,
+    lng: float,
+    radius_m: int = 5000,
+    country: str = "IN",
+    limit: int = 10,
+):
+    """Nearby verified 24x7 safe havens with distance, direction and Google Maps links."""
+    if not -90 <= lat <= 90 or not -180 <= lng <= 180:
+        raise HTTPException(422, "Invalid coordinates")
+    if radius_m < 100 or radius_m > 20000:
+        raise HTTPException(422, "radius_m must be between 100 and 20000")
+    if limit < 1 or limit > 30:
+        raise HTTPException(422, "limit must be between 1 and 30")
+    try:
+        results = await nearby_safe_havens(lat, lng, radius_m)
+    except Exception:
+        raise HTTPException(502, "Safe-haven listing service unavailable")
+    emergency = get_emergency_numbers(country)
+    helplines = emergency.get("helplines") or []
+    requested = results[:limit]
+    return {
+        "results": requested,
+        "count": len(requested),
+        "center": {"lat": lat, "lng": lng},
+        "radius_m": radius_m,
+        "emergency_numbers": emergency,
+        "helplines": helplines,
+        "primary_helplines": [
+            item for item in helplines if str(item.get("number")) in ("112", "181", "1091")
+        ],
+        "categories": [
+            {"category": "hospital", "label": "24x7 Hospital"},
+            {"category": "police", "label": "Police Station / Outpost"},
+            {"category": "fuel", "label": "24x7 Fuel Station"},
+        ],
+        "dispatch_capability": "directory_lookup_only",
+        "source": "OpenStreetMap",
+        "warning": (
+            "Directory lookup only. Listings can be incomplete or stale and do not constitute "
+            "police/medical dispatch. Verify the phone/location independently and call 112 "
+            "directly in an emergency."
+        ),
+    }
 
 @app.post("/api/copilot/guidance")
 async def copilot_guidance(body: CopilotRequest, db: AsyncSession = Depends(get_db)):

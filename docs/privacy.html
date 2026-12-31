@@ -1,0 +1,1042 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="theme-color" content="#06141D" />
+  <meta
+    name="description"
+    content="Wayora AI Privacy Policy and Google Play Data Safety disclosure: GPS breadcrumbs, trusted contacts, future encrypted audio clips, HTTPS/WSS encryption, retention limits, and permanent data deletion via DELETE /api/users/me/data."
+  />
+  <title>Privacy Policy &amp; Data Safety — Wayora AI</title>
+  <style>
+    :root {
+      --bg: #06141d;
+      --bg-soft: #081824;
+      --card: #0b1f2b;
+      --card-2: #0e2633;
+      --border: #183745;
+      --border-soft: #12303d;
+      --text: #e6f6fb;
+      --muted: #9db7c4;
+      --muted-2: #7f9aa7;
+      --accent: #2dd4bf;
+      --accent-strong: #5eead4;
+      --accent-ink: #04202a;
+      --warn-bg: #1b160d;
+      --warn-border: #5a3f17;
+      --warn-text: #fde68a;
+      --danger-bg: #3b141a;
+      --danger-border: #7f1d2d;
+      --danger-text: #fecaca;
+      --radius: 16px;
+      --shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      background:
+        radial-gradient(1100px 520px at 15% -10%, rgba(45, 212, 191, 0.14), transparent 60%),
+        radial-gradient(900px 480px at 100% 0%, rgba(20, 184, 166, 0.08), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 16px;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: var(--accent-strong);
+      text-underline-offset: 3px;
+    }
+
+    a:hover {
+      color: #ffffff;
+    }
+
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 8px;
+      background: var(--accent);
+      color: var(--accent-ink);
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-weight: 800;
+      z-index: 10;
+    }
+
+    .skip-link:focus {
+      left: 12px;
+    }
+
+    .wrap {
+      width: min(980px, 100%);
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    header.hero {
+      padding: 44px 0 26px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 28px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      letter-spacing: 0.2px;
+      color: var(--text);
+      text-decoration: none;
+      font-size: 17px;
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(145deg, #2dd4bf, #0f766e);
+      color: #04202a;
+      font-weight: 900;
+      font-size: 16px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      border: 1px solid #1f5c63;
+      background: #0b2733;
+      color: var(--accent-strong);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 1.1px;
+      text-transform: uppercase;
+    }
+
+    h1 {
+      margin: 16px 0 10px;
+      font-size: clamp(30px, 5vw, 44px);
+      line-height: 1.12;
+      letter-spacing: -0.02em;
+    }
+
+    .hero-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 18px;
+      color: var(--muted);
+      font-size: 14px;
+      margin-top: 14px;
+    }
+
+    .hero-meta strong {
+      color: var(--text);
+    }
+
+    .callout {
+      margin-top: 22px;
+      border-left: 4px solid var(--accent);
+      background: var(--card-2);
+      border-radius: 14px;
+      padding: 16px 18px;
+      color: #f2fbff;
+      font-weight: 600;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 260px minmax(0, 1fr);
+      gap: 30px;
+      padding: 30px 0 56px;
+      align-items: start;
+    }
+
+    nav.toc {
+      position: sticky;
+      top: 18px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+
+    nav.toc h2 {
+      margin: 0 0 10px;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      color: var(--accent-strong);
+    }
+
+    nav.toc ol {
+      margin: 0;
+      padding-left: 18px;
+      display: grid;
+      gap: 7px;
+      font-size: 13.5px;
+    }
+
+    nav.toc li::marker {
+      color: var(--muted-2);
+    }
+
+    nav.toc a {
+      color: var(--muted);
+      text-decoration: none;
+    }
+
+    nav.toc a:hover {
+      color: var(--text);
+      text-decoration: underline;
+    }
+
+    main {
+      min-width: 0;
+      display: grid;
+      gap: 18px;
+    }
+
+    section.card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px 22px 20px;
+      box-shadow: var(--shadow);
+      scroll-margin-top: 16px;
+    }
+
+    section.card h2 {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      margin: 0 0 12px;
+      font-size: 20px;
+      letter-spacing: -0.01em;
+    }
+
+    section.card h2 .num {
+      color: var(--accent);
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 800;
+      border: 1px solid #1f5c63;
+      background: #0b2733;
+      border-radius: 8px;
+      padding: 2px 7px;
+      flex: none;
+    }
+
+    section.card h3 {
+      margin: 18px 0 6px;
+      font-size: 15px;
+      color: #d9f7f2;
+    }
+
+    section.card p {
+      margin: 0 0 10px;
+      color: #c3d8e2;
+      font-size: 15px;
+    }
+
+    section.card ul,
+    section.card ol {
+      margin: 8px 0 12px;
+      padding-left: 22px;
+      color: #c3d8e2;
+      display: grid;
+      gap: 6px;
+      font-size: 15px;
+    }
+
+    section.card li strong {
+      color: var(--text);
+    }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.88em;
+      background: #081824;
+      border: 1px solid var(--border-soft);
+      border-radius: 6px;
+      padding: 1px 6px;
+      color: var(--accent-strong);
+      word-break: break-word;
+    }
+
+    .pill-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 6px 0 12px;
+      padding: 0;
+      list-style: none;
+    }
+
+    .pill-list li {
+      border: 1px solid #1e6b62;
+      background: #0b2f2c;
+      color: #99f6e4;
+      border-radius: 999px;
+      padding: 4px 11px;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      margin: 8px 0 12px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--bg-soft);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 560px;
+      font-size: 13.5px;
+    }
+
+    caption {
+      caption-side: top;
+      text-align: left;
+      padding: 12px 14px 6px;
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+
+    th,
+    td {
+      text-align: left;
+      vertical-align: top;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+
+    thead th {
+      color: #d9f7f2;
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.9px;
+      background: #0e2633;
+      position: sticky;
+      top: 0;
+    }
+
+    tbody th {
+      color: var(--text);
+      font-weight: 700;
+      width: 36%;
+    }
+
+    tbody tr:last-child th,
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    td {
+      color: #b9d0dc;
+    }
+
+    .note {
+      border: 1px solid var(--warn-border);
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 13.5px;
+      line-height: 1.6;
+      margin: 12px 0 4px;
+    }
+
+    .danger {
+      border: 1px solid var(--danger-border);
+      background: var(--danger-bg);
+      color: var(--danger-text);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 13.5px;
+      line-height: 1.6;
+      margin: 12px 0 4px;
+    }
+
+    .steps {
+      counter-reset: step;
+      list-style: none;
+      padding-left: 0;
+      margin: 10px 0 12px;
+      display: grid;
+      gap: 10px;
+    }
+
+    .steps li {
+      counter-increment: step;
+      position: relative;
+      padding: 12px 14px 12px 48px;
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      background: var(--bg-soft);
+    }
+
+    .steps li::before {
+      content: counter(step);
+      position: absolute;
+      left: 14px;
+      top: 12px;
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      background: #0e3a3a;
+      color: var(--accent-strong);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .contact-box {
+      display: grid;
+      gap: 8px;
+      padding: 14px;
+      border: 1px solid #1f5c63;
+      border-radius: 12px;
+      background: #0b2733;
+      margin-top: 8px;
+      word-break: break-word;
+    }
+
+    .contact-box a {
+      font-weight: 700;
+    }
+
+    footer {
+      border-top: 1px solid var(--border-soft);
+      padding: 22px 0 40px;
+      color: var(--muted-2);
+      font-size: 13px;
+    }
+
+    footer .footer-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 18px;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    @media (max-width: 860px) {
+      .layout {
+        grid-template-columns: 1fr;
+        gap: 20px;
+        padding-top: 22px;
+      }
+
+      nav.toc {
+        position: static;
+      }
+
+      nav.toc ol {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 560px) {
+      .wrap {
+        padding: 0 14px;
+      }
+
+      header.hero {
+        padding-top: 28px;
+      }
+
+      nav.toc ol {
+        grid-template-columns: 1fr;
+      }
+
+      section.card {
+        padding: 18px 15px 16px;
+      }
+
+      section.card h2 {
+        font-size: 18px;
+      }
+
+      .hero-meta {
+        font-size: 13px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+    }
+
+    @media print {
+      body {
+        background: #ffffff;
+        color: #111111;
+      }
+
+      header.hero,
+      footer {
+        border-color: #cccccc;
+      }
+
+      nav.toc {
+        display: none;
+      }
+
+      .layout {
+        display: block;
+        padding: 16px 0;
+      }
+
+      section.card {
+        box-shadow: none;
+        border-color: #cccccc;
+        background: #ffffff;
+        break-inside: avoid;
+        margin-bottom: 12px;
+      }
+
+      section.card p,
+      section.card li,
+      td,
+      .hero-meta,
+      footer,
+      .hero-meta strong,
+      section.card h2,
+      section.card h3,
+      tbody th {
+        color: #111111;
+      }
+
+      .callout,
+      .note,
+      .danger,
+      .contact-box,
+      .steps li,
+      .table-wrap {
+        background: #ffffff;
+        color: #111111;
+        border-color: #bbbbbb;
+      }
+
+      a {
+        color: #111111;
+      }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to privacy policy content</a>
+
+  <header class="hero">
+    <div class="wrap">
+      <div class="brand-row">
+        <a class="brand" href="https://github.com/ruksana-ux/Wayora-AI" rel="noopener">
+          <span class="brand-mark" aria-hidden="true">W</span>
+          <span>Wayora AI</span>
+        </a>
+        <span class="eyebrow">Google Play Data Safety</span>
+      </div>
+
+      <h1>Privacy Policy &amp; Data Safety</h1>
+      <p style="color: var(--muted); max-width: 72ch; margin: 0;">
+        How Wayora AI collects, uses, encrypts, retains, and deletes location, trusted-contact,
+        and safety data in the Wayora AI mobile app (<code>com.ruksanaux.wayoraai</code>) and
+        FastAPI backend.
+      </p>
+
+      <div class="hero-meta">
+        <span><strong>Effective date:</strong> 31 December 2026</span>
+        <span><strong>Last updated:</strong> 31 December 2026</span>
+        <span><strong>Applies to:</strong> Wayora AI mobile app &amp; API</span>
+      </div>
+
+      <div class="callout">
+        Your GPS breadcrumbs, trusted contact numbers, and live safety updates are encrypted in
+        transit (HTTPS/WSS), kept only for a limited retention window, and permanently deleted when
+        you request deletion.
+      </div>
+    </div>
+  </header>
+
+  <div class="wrap layout">
+    <nav class="toc" aria-label="On this page">
+      <h2>On this page</h2>
+      <ol>
+        <li><a href="#scope">Overview &amp; scope</a></li>
+        <li><a href="#collect">Data we collect</a></li>
+        <li><a href="#location">Location &amp; GPS breadcrumbs</a></li>
+        <li><a href="#contacts">Trusted contacts &amp; emergency SMS</a></li>
+        <li><a href="#audio">Future encrypted audio clips</a></li>
+        <li><a href="#encryption">Encryption &amp; security</a></li>
+        <li><a href="#retention">Retention limits</a></li>
+        <li><a href="#deletion">Permanent deletion</a></li>
+        <li><a href="#sharing">Sharing &amp; disclosure</a></li>
+        <li><a href="#choices">Your choices &amp; rights</a></li>
+        <li><a href="#children">Children's privacy</a></li>
+        <li><a href="#changes">Changes to this policy</a></li>
+        <li><a href="#contact">Contact us</a></li>
+      </ol>
+    </nav>
+
+    <main id="main-content">
+      <section class="card" id="scope">
+        <h2><span class="num">01</span>Overview &amp; scope</h2>
+        <p>
+          Wayora AI is a consent-based transit safety companion. It audits live GPS telemetry
+          against the route you planned for a trip, surfaces explainable safety alerts, helps you
+          reach nearby emergency services and 24x7 safe havens, and — when you explicitly trigger
+          it — shares safety updates with trusted contacts you choose.
+        </p>
+        <p>
+          This policy explains how the Wayora AI Android app and its FastAPI backend handle
+          personal data, in plain language that matches the in-app
+          <strong>Privacy &amp; Data Safety</strong> screen. We do <strong>not</strong> sell
+          personal data, we do <strong>not</strong> use it for advertising, and we do
+          <strong>not</strong> track you outside trips you explicitly start.
+        </p>
+        <ul class="pill-list" aria-label="Core privacy commitments">
+          <li>No sale of personal data</li>
+          <li>No advertising use</li>
+          <li>HTTPS + WSS in production</li>
+          <li>Limited retention</li>
+          <li>Permanent deletion on request</li>
+          <li>No audio recording in this release</li>
+        </ul>
+        <div class="note">
+          <strong>Emergency notice:</strong> Wayora AI is not an emergency dispatch service. Safe
+          haven and helpline details are directory lookup aids only. In an emergency, call
+          <strong>112</strong> directly from your phone. In India you can also reach the Women's
+          Helpline at <strong>181</strong> or <strong>1091</strong>.
+        </div>
+      </section>
+
+      <section class="card" id="collect">
+        <h2><span class="num">02</span>Data we collect</h2>
+        <p>We aim to collect only what is needed to monitor a trip and keep you safe:</p>
+        <div class="table-wrap">
+          <table>
+            <caption>Categories of data processed by Wayora AI</caption>
+            <thead>
+              <tr>
+                <th scope="col">Data category</th>
+                <th scope="col">Examples</th>
+                <th scope="col">When it is processed</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Precise &amp; approximate location</th>
+                <td>Latitude, longitude, speed, heading, GPS accuracy, timestamp, route geometry, GPS breadcrumbs</td>
+                <td>Only after you accept the prominent location disclosure and start a trip, including while the app is in the background or closed.</td>
+              </tr>
+              <tr>
+                <th scope="row">Trip details</th>
+                <td>Origin, destination, destination label, planned distance and duration, platform/vehicle type, solo-mode flag, trip status</td>
+                <td>When you create and monitor a trip.</td>
+              </tr>
+              <tr>
+                <th scope="row">Safety &amp; audit events</th>
+                <td>Deviation alerts, risk levels, SOS events, live-share consent events, offline-SMS fallback logs, fare-audit receipts</td>
+                <td>During and after a trip, for safety and explainability.</td>
+              </tr>
+              <tr>
+                <th scope="row">Trusted contacts</th>
+                <td>Name, phone number in E.164 format, relationship, invitation status</td>
+                <td>When you enter contacts for SOS or offline SMS fallback.</td>
+              </tr>
+              <tr>
+                <th scope="row">Account information (optional)</th>
+                <td>Full name, email address, hashed password (scrypt)</td>
+                <td>Only if you choose to register an account.</td>
+              </tr>
+              <tr>
+                <th scope="row">Device push token</th>
+                <td>Firebase Cloud Messaging token, platform, registration timestamp</td>
+                <td>To deliver high-priority safety alerts when notifications are enabled.</td>
+              </tr>
+              <tr>
+                <th scope="row">On-device emergency settings</th>
+                <td>Trusted contact numbers, optional vehicle registration, offline-SMS queue, last accepted point</td>
+                <td>Stored in the app's local AsyncStorage until you clear them or uninstall.</td>
+              </tr>
+              <tr>
+                <th scope="row">Audio clips</th>
+                <td>Not collected in this release</td>
+                <td>See <a href="#audio">Future encrypted audio clips</a>.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          We do not request access to your device's address book, photos, files, or microphone in
+          this release. Contacts for emergency SMS are typed by you.
+        </p>
+      </section>
+
+      <section class="card" id="location">
+        <h2><span class="num">03</span>Location &amp; GPS breadcrumbs</h2>
+        <p>
+          Location collection is <strong>off by default</strong> until you press
+          <strong>Accept &amp; Continue</strong> on the full-screen Prominent Disclosure. Viewing
+          the disclosure or choosing <strong>Not Now</strong> never triggers the Android
+          background-location prompt, and background trip monitoring refuses to start without a
+          stored acceptance.
+        </p>
+        <h3>What is collected during an active trip</h3>
+        <ul>
+          <li>Validated GPS samples: latitude, longitude, speed, accuracy, heading, and timestamp.</li>
+          <li>Trip context: your planned route, destination, and trip ID.</li>
+          <li>Derived safety signals: corridor distance, stop duration, risk score, and audit events.</li>
+        </ul>
+        <h3>How the app filters and paces GPS</h3>
+        <ul>
+          <li>
+            <strong>Accuracy filter:</strong> readings with accuracy worse than <code>25 m</code>
+            (or missing accuracy) are discarded.
+          </li>
+          <li>
+            <strong>Stationary jitter filter:</strong> readings showing a reported speed below
+            <code>0.5 m/s</code> are treated as stationary jitter and discarded; readings that move
+            less than <code>5 m</code> from the last accepted point are also discarded.
+          </li>
+          <li>
+            <strong>Adaptive polling:</strong> the app polls every <code>20 seconds</code> while
+            you are on-route and every <code>5 seconds</code> while you are off-route or in an
+            elevated-risk state, to preserve battery without weakening safety checks.
+          </li>
+        </ul>
+        <h3>What happens to your GPS breadcrumbs</h3>
+        <ul>
+          <li>
+            During a trip, the backend keeps a short <strong>rolling in-memory telemetry buffer</strong>
+            of at most the <strong>last 30 points</strong> for live corridor checks and speed/heading
+            anomaly scoring. The buffer is cleared when the trip ends or completes.
+          </li>
+          <li>
+            While background monitoring is active on Android, a persistent foreground-service
+            notification (<em>“Wayora AI Safety Monitor”</em>) reminds you that trip monitoring is
+            running; you can stop monitoring from the app at any time.
+          </li>
+          <li>
+            Student/developer local setups may connect to a local HTTP emulator host. Never expose a
+            development backend publicly. Production traffic uses HTTPS and WSS.
+          </li>
+        </ul>
+      </section>
+
+      <section class="card" id="contacts">
+        <h2><span class="num">04</span>Trusted contacts &amp; emergency SMS</h2>
+        <p>
+          Trusted contact numbers you enter are stored on-device in AsyncStorage so the offline SIM
+          SMS fallback can work without connectivity. If you add contacts through the API while
+          signed in, they are also stored in your Wayora AI account. They are used only for the
+          safety alerts and SOS actions you explicitly trigger.
+        </p>
+        <ul>
+          <li>
+            <strong>Consent first:</strong> contacts must accept an invitation before the backend
+            sends them SOS notifications. Invitation status is tracked, and you can delete a
+            contact at any time.
+          </li>
+          <li>
+            <strong>Offline SMS fallback:</strong> when your phone is offline or a telemetry upload
+            fails during an elevated risk state, the app opens your phone's messaging app with a
+            compact emergency payload for your chosen contacts (trip ID, verified GPS coordinates, a
+            maps pin, optional vehicle registration, and risk level).
+          </li>
+          <li>
+            <strong>Delivery honesty:</strong> Wayora AI does not verify that an SMS was sent or
+            delivered. A hand-off to the messaging app is not proof of delivery. You can review and
+            cancel before sending.
+          </li>
+        </ul>
+      </section>
+
+      <section class="card" id="audio">
+        <h2><span class="num">05</span>Future encrypted audio clips</h2>
+        <p>
+          <strong>Wayora AI does not record audio in this release</strong> and does not request
+          microphone permission.
+        </p>
+        <p>
+          If encrypted audio evidence clips are introduced in a future version, they will follow
+          these commitments:
+        </p>
+        <ul>
+          <li><strong>Opt-in only:</strong> recording will never start silently; you will explicitly enable it.</li>
+          <li><strong>Encrypted:</strong> clips will be encrypted in transit (HTTPS/WSS) and at rest.</li>
+          <li><strong>Short retention:</strong> clips will have a defined retention limit and be deleted when it expires.</li>
+          <li><strong>Deletable:</strong> clips will be included in <code>DELETE /api/users/me/data</code> and the in-app deletion action.</li>
+          <li><strong>Policy update:</strong> this policy and the in-app Privacy &amp; Data Safety screen will be updated before any audio collection begins.</li>
+        </ul>
+      </section>
+
+      <section class="card" id="encryption">
+        <h2><span class="num">06</span>Encryption &amp; security</h2>
+        <ul>
+          <li>
+            <strong>In transit:</strong> production API requests use <strong>HTTPS (TLS)</strong> and
+            live trip streams use <strong>WSS (TLS)</strong>.
+          </li>
+          <li>
+            <strong>Credentials:</strong> account passwords are stored as salted <code>scrypt</code>
+            hashes and never in plain text. Optional JWT bearer tokens expire and are checked for
+            account ownership on protected resources.
+          </li>
+          <li>
+            <strong>Secrets:</strong> provider credentials (Firebase service account, Twilio,
+            signing secret) are supplied through environment variables and are never committed to
+            the repository or shipped in the app.
+          </li>
+          <li>
+            <strong>Integrity:</strong> fare-audit receipts carry a SHA-256 canonical payload digest
+            and an HMAC-SHA256 signature so tampering is detectable.
+          </li>
+          <li>
+            <strong>Access scope:</strong> deleting data always uses the identity derived from your
+            bearer token (or the anonymous device scope), never an ID supplied in a request body.
+          </li>
+          <li>
+            <strong>Development caveat:</strong> local development may run over HTTP on an emulator
+            host. This is not a production configuration and must not be exposed publicly.
+          </li>
+        </ul>
+      </section>
+
+      <section class="card" id="retention">
+        <h2><span class="num">07</span>Retention limits</h2>
+        <p>
+          We keep data only as long as it serves the safety purpose described here, and we delete it
+          sooner when you ask.
+        </p>
+        <div class="table-wrap">
+          <table>
+            <caption>Retention schedule</caption>
+            <thead>
+              <tr>
+                <th scope="col">Data</th>
+                <th scope="col">Retention limit</th>
+                <th scope="col">Deletion trigger</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Live GPS telemetry buffer</th>
+                <td>Rolling in-memory buffer of the last <strong>30 points</strong> per active trip</td>
+                <td>Cleared when the trip ends or completes</td>
+              </tr>
+              <tr>
+                <th scope="row">Stored trips, route geometry, audit events, trusted contacts, share links &amp; push tokens</th>
+                <td>Up to <strong>90 days</strong> in pilot deployments, then deleted</td>
+                <td>Automatic expiry or immediate permanent deletion on request</td>
+              </tr>
+              <tr>
+                <th scope="row">Live-share links</th>
+                <td>Expire after the requested duration and can be revoked at any time</td>
+                <td>Expiry, revocation, trip deletion, or data deletion</td>
+              </tr>
+              <tr>
+                <th scope="row">On-device emergency settings</th>
+                <td>Stored in AsyncStorage until you clear them, delete your data, or uninstall</td>
+                <td>Clear settings, data deletion, or uninstall</td>
+              </tr>
+              <tr>
+                <th scope="row">Audio evidence clips</th>
+                <td>Not collected in this release</td>
+                <td>Not applicable until an opt-in feature is launched</td>
+              </tr>
+              <tr>
+                <th scope="row">Backup copies</th>
+                <td>Expire under the same documented retention window</td>
+                <td>Retention expiry</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          In-memory live trip caches (telemetry buffer, deviation counters, distance accumulators,
+          push state, and live WebSocket connections) are cleared when you delete your data.
+        </p>
+      </section>
+
+      <section class="card" id="deletion">
+        <h2><span class="num">08</span>Permanent deletion on request</h2>
+        <p>
+          You can permanently delete your stored Wayora AI data at any time using the API endpoint:
+        </p>
+        <p><code>DELETE /api/users/me/data</code></p>
+        <h3>What the endpoint deletes</h3>
+        <ul>
+          <li>
+            <strong>Authenticated request:</strong> deletes that account's trips, GPS route records,
+            trusted contacts, shared-trip links, audit events, push device tokens, and the user
+            account row itself. The bearer token stops working immediately afterward.
+          </li>
+          <li>
+            <strong>Anonymous request:</strong> deletes only anonymous records (those not owned by
+            any account), leaving all other users' data untouched.
+          </li>
+          <li>
+            <strong>In-memory caches:</strong> live caches and WebSocket connections for deleted
+            trips are cleared.
+          </li>
+        </ul>
+        <div class="danger">
+          <strong>Irreversible:</strong> Deletion is permanent and cannot be undone. Export any
+          dispute receipts or trip information you need <em>before</em> deleting your data.
+        </div>
+        <h3>Delete from inside the app</h3>
+        <ol class="steps">
+          <li>Open <strong>Wayora AI</strong> and scroll to the <strong>Privacy &amp; Data Safety</strong> card.</li>
+          <li>Tap <strong>Privacy &amp; Data Safety</strong> to open the in-app disclosure.</li>
+          <li>Tap <strong>Delete My Stored Data</strong> and confirm <strong>Delete Permanently</strong>.</li>
+          <li>The app calls <code>DELETE /api/users/me/data</code> and shows the deletion summary returned by the server.</li>
+        </ol>
+        <p>
+          If you cannot access the app, an account holder may also submit a deletion request through
+          the project repository contact channel in <a href="#contact">Contact us</a>. Clear the app's
+          storage or uninstall it to remove on-device AsyncStorage data immediately.
+        </p>
+      </section>
+
+      <section class="card" id="sharing">
+        <h2><span class="num">09</span>Sharing &amp; disclosure</h2>
+        <p>We do not sell personal data and do not share it for advertising. Limited sharing happens only as follows:</p>
+        <ul>
+          <li>
+            <strong>Trusted contacts you choose:</strong> when you start a consented live share or
+            trigger SOS, selected trip and location details are shared with your contacts through
+            expiring, revocable links or alerts. Contacts must consent before receiving SOS
+            notifications.
+          </li>
+          <li>
+            <strong>Emergency SMS via your device:</strong> the offline fallback opens your phone's
+            messaging app so <em>you</em> send the message from your own number.
+          </li>
+          <li>
+            <strong>Routing &amp; directory providers:</strong> to plan a route or find nearby
+            24x7 safe havens, the backend sends trip coordinates to the configured OSRM routing
+            service and OpenStreetMap/Overpass API. We do not send your name, email, or account
+            identity with those requests.
+          </li>
+          <li>
+            <strong>Push delivery:</strong> when configured, Firebase Cloud Messaging receives the
+            device push token and alert payload to deliver notifications. Without configuration,
+            the backend runs in a verified dry-run/log mode and claims no delivery.
+          </li>
+          <li>
+            <strong>Optional SMS provider:</strong> if Twilio is configured, it receives the
+            consenting contact's phone number and the SOS message for delivery.
+          </li>
+          <li>
+            <strong>Legal &amp; safety:</strong> we may disclose data if required by applicable law
+            or to protect someone's vital safety interests, consistent with the law. Wayora AI
+            never automatically dispatches police or medical services.
+          </li>
+        </ul>
+      </section>
+
+      <section class="card" id="choices">
+        <h2><span class="num">10</span>Your choices &amp; rights</h2>
+        <ul>
+          <li><strong>Consent is explicit and revocable:</strong> you decide whether to accept the location disclosure. Choosing <strong>Not Now</strong> never requests background location.</li>
+          <li><strong>Stop anytime:</strong> end an active trip to stop background monitoring and clear the in-memory telemetry buffer.</li>
+          <li><strong>Manage contacts &amp; shares:</strong> delete trusted contacts, revoke live-share links, and mark destinations as ended at any time.</li>
+          <li><strong>Delete your data:</strong> call <code>DELETE /api/users/me/data</code> or use the in-app deletion action; deletion is permanent.</li>
+          <li><strong>Access &amp; correction:</strong> signed-in users can retrieve their profile at <code>GET /api/auth/me</code> and update emergency settings in the app.</li>
+          <li><strong>No sale / no ads:</strong> you do not need to opt out of data sales or targeted advertising because we do not do either.</li>
+        </ul>
+        <p>
+          Depending on where you live (for example under India's Digital Personal Data Protection
+          Act, 2023, or the GDPR), you may have additional rights to access, correct, erase, or
+          restrict processing of your personal data. Contact us using the details below to exercise
+          them.
+        </p>
+      </section>
+
+      <section class="card" id="children">
+        <h2><span class="num">11</span>Children's privacy</h2>
+        <p>
+          Wayora AI is intended for adult passengers and is not directed to children under 13 (or
+          the minimum age required in your jurisdiction). We do not knowingly collect personal data
+          from children. If you believe a child has used the app, contact us and we will delete the
+          data promptly.
+        </p>
+      </section>
+
+      <section class="card" id="changes">
+        <h2><span class="num">12</span>Changes to this policy</h2>
+        <p>
+          We may update this policy as features evolve — for example, if opt-in encrypted audio
+          clips are introduced. When we make material changes, we will update the effective date and
+          <strong>Last updated</strong> date on this page and revise the matching in-app
+          <strong>Privacy &amp; Data Safety</strong> screen before the change takes effect.
+        </p>
+        <p>
+          Continued use of Wayora AI after an updated policy takes effect means you accept the
+          revised policy. If you do not agree, stop using the app and delete your data.
+        </p>
+      </section>
+
+      <section class="card" id="contact">
+        <h2><span class="num">13</span>Contact us</h2>
+        <p>
+          For privacy questions, data-deletion requests, or security reports, reach the Wayora AI
+          maintainer through the project repository:
+        </p>
+        <div class="contact-box">
+          <div><strong>Project:</strong> <a href="https://github.com/ruksana-ux/Wayora-AI" rel="noopener">github.com/ruksana-ux/Wayora-AI</a></div>
+          <div><strong>Issues (mark “Privacy”):</strong> <a href="https://github.com/ruksana-ux/Wayora-AI/issues" rel="noopener">github.com/ruksana-ux/Wayora-AI/issues</a></div>
+          <div><strong>Data deletion endpoint:</strong> <code>DELETE /api/users/me/data</code></div>
+          <div><strong>Policy URL:</strong> <code>https://ruksana-ux.github.io/Wayora-AI/privacy.html</code></div>
+        </div>
+        <p style="margin-top: 12px;">
+          <strong>Emergency?</strong> Do not wait for a written response. Call <strong>112</strong>
+          (India unified emergency) or your local emergency number immediately.
+        </p>
+      </section>
+    </main>
+  </div>
+
+  <footer>
+    <div class="wrap footer-row">
+      <span>© 2026 Wayora AI · Licensed under Apache-2.0</span>
+      <span>Effective 31 December 2026 · <a href="https://github.com/ruksana-ux/Wayora-AI" rel="noopener">Source repository</a></span>
+    </div>
+  </footer>
+</body>
+</html>

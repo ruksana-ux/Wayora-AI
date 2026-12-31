@@ -18,6 +18,8 @@ import LocationDisclosureModal, {
   getLocationConsent,
 } from './src/components/LocationDisclosureModal';
 import type { DisclosureResult } from './src/components/LocationDisclosureModal';
+import PrivacyDataSafetyModal from './src/components/PrivacyDataSafetyModal';
+import SafeHavenFareCard from './src/components/SafeHavenFareCard';
 import {
   API_BASE_URL,
   FOREGROUND_NOTIFICATION_BODY,
@@ -150,8 +152,10 @@ export default function App() {
     background: 'undetermined',
   });
   const [disclosureVisible, setDisclosureVisible] = useState(false);
+  const [privacyVisible, setPrivacyVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [activeTripId, setActiveTripId] = useState<string | null>(null);
+  const [tripOrigin, setTripOrigin] = useState<{ lat: number; lng: number } | null>(null);
   const [message, setMessage] = useState(
     'Accept the location disclosure to enable background trip monitoring.',
   );
@@ -339,6 +343,7 @@ export default function App() {
     setMessage('Creating trip and starting the Android foreground GPS service...');
     try {
       const endpoints = await resolveTripEndpoints();
+      setTripOrigin(endpoints.origin);
       const response = await fetch(`${API_BASE_URL}/api/trips`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -397,6 +402,7 @@ export default function App() {
       }
       await stopTripTracking();
       setActiveTripId(null);
+      setTripOrigin(null);
       setMessage('Trip ended. Background location monitoring stopped.');
       await refreshRuntimeState();
     } catch (error) {
@@ -483,6 +489,16 @@ export default function App() {
     }
   }, [contactsInput, simTestBusy, vehicleRegistration]);
 
+  const handleCall112 = useCallback(async () => {
+    try {
+      await Linking.openURL('tel:112');
+    } catch {
+      setMessage(
+        'Unable to open the phone dialer automatically. Call 112 directly from your phone in an emergency.',
+      );
+    }
+  }, []);
+
   const isTracking = snapshot.active;
   const gpsModeLabel = getModeLabel(snapshot.mode);
   const currentTripId = snapshot.tripId ?? activeTripId;
@@ -492,6 +508,8 @@ export default function App() {
   const networkLabel = isOffline ? 'Offline — SIM SMS Fallback Ready' : 'Online';
   const pushStatusLabel = formatPushStatusLabel(pushStatus.status);
   const lastFallbackEvent = emergencySummary.lastEvent;
+  const safeHavenLatitude = snapshot.lastLat ?? tripOrigin?.lat ?? null;
+  const safeHavenLongitude = snapshot.lastLng ?? tripOrigin?.lng ?? null;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -501,6 +519,11 @@ export default function App() {
         onComplete={(result) => {
           void handleDisclosureComplete(result);
         }}
+      />
+      <PrivacyDataSafetyModal
+        visible={privacyVisible}
+        onClose={() => setPrivacyVisible(false)}
+        apiBaseUrl={API_BASE_URL}
       />
 
       <ScrollView contentContainerStyle={styles.container}>
@@ -619,6 +642,18 @@ export default function App() {
             ) : null}
           </View>
 
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Call 112 Emergency"
+            testID="call-112-emergency-button"
+            onPress={() => {
+              void handleCall112();
+            }}
+            style={({ pressed }) => [styles.emergencyButton, pressed && styles.buttonPressed]}
+          >
+            <Text style={styles.emergencyButtonText}>Call 112 Emergency</Text>
+          </Pressable>
+
           <View style={styles.buttonRow}>
             <Pressable
               accessibilityRole="button"
@@ -658,6 +693,15 @@ export default function App() {
             </Pressable>
           </View>
         </View>
+
+        {isTracking && currentTripId ? (
+          <SafeHavenFareCard
+            apiBaseUrl={API_BASE_URL}
+            tripId={currentTripId}
+            latitude={safeHavenLatitude}
+            longitude={safeHavenLongitude}
+          />
+        ) : null}
 
         <View style={styles.card}>
           <View style={styles.cardHeader}>
@@ -862,6 +906,26 @@ export default function App() {
               <Text style={styles.ghostButtonText}>Open Settings</Text>
             </Pressable>
           </View>
+        </View>
+
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardTitle}>Privacy &amp; Data Safety</Text>
+          </View>
+          <Text style={styles.helper}>
+            GPS breadcrumbs and trusted contact numbers are encrypted in transit (HTTPS/WSS), kept
+            within defined retention limits, and can be permanently deleted on request. Audio clips
+            are not recorded in this release.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open Privacy and Data Safety"
+            testID="open-privacy-data-safety-button"
+            onPress={() => setPrivacyVisible(true)}
+            style={({ pressed }) => [styles.saveButton, pressed && styles.buttonPressed]}
+          >
+            <Text style={styles.saveButtonText}>Privacy &amp; Data Safety</Text>
+          </Pressable>
         </View>
 
         <View style={styles.disclaimerBox}>
@@ -1213,6 +1277,23 @@ const styles = StyleSheet.create({
     color: '#FDA4AF',
     fontSize: 15,
     fontWeight: '800',
+  },
+  emergencyButton: {
+    minHeight: 56,
+    borderRadius: 14,
+    backgroundColor: '#DC2626',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    marginTop: 4,
+  },
+  emergencyButtonText: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '900',
+    letterSpacing: 0.3,
   },
   buttonDisabled: {
     opacity: 0.45,
