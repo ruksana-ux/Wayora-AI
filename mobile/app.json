@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "Wayora AI",
+    "slug": "wayora-ai",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "scheme": "wayora-ai",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.ruksanaux.wayoraai"
+    },
+    "android": {
+      "package": "com.ruksanaux.wayoraai",
+      "adaptiveIcon": {
+        "backgroundColor": "#07131C",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION",
+        "POST_NOTIFICATIONS"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "locationWhenInUsePermission": "Allow Wayora AI to use your location to monitor your trip route for unexpected deviations and share live safety updates with your trusted contacts.",
+          "locationAlwaysAndWhenInUsePermission": "Allow Wayora AI to access your location even when the app is closed or not in use so it can monitor your trip route for unexpected deviations and share live safety updates with your trusted contacts."
+        }
+      ]
+    ]
+  }
+}

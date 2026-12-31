@@ -59,7 +59,7 @@ flowchart LR
 Wayora-AI/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml                    # CI: backend pytest (Python 3.12) + frontend build (Node 20)
+│       └── ci.yml                    # CI: backend pytest + frontend build + mobile type-check
 ├── backend/
 │   ├── app/
 │   │   ├── main.py                   # FastAPI routes, WebSocket stream, telemetry pipeline
@@ -88,6 +88,17 @@ Wayora-AI/
 │   ├── package.json
 │   ├── package-lock.json
 │   ├── vite.config.ts
+│   └── .env.example
+├── mobile/
+│   ├── App.tsx                       # Trip monitor UI, API URL, permissions, live status
+│   ├── src/
+│   │   ├── components/
+│   │   │   └── LocationDisclosureModal.tsx  # Play-compliant prominent disclosure
+│   │   └── services/
+│   │       └── locationTracker.ts    # Foreground service, adaptive GPS, drift filter
+│   ├── app.json                      # Android package, permissions, expo-location plugin
+│   ├── package.json
+│   ├── package-lock.json
 │   └── .env.example
 ├── LICENSE                           # Apache License 2.0
 ├── SECURITY_AND_PRIVACY.md           # Pre-pilot security & privacy checklist
@@ -126,7 +137,23 @@ npm run dev
 
 Open <http://localhost:5173>. The default `VITE_API_BASE` is `http://localhost:8000`.
 
-### 3. Tests & Build
+### 3. Mobile App (`mobile/`)
+
+The Expo React Native (TypeScript) Android app implements the Play Store prominent location disclosure, persistent foreground service notification, adaptive GPS polling, and live trip status.
+
+```powershell
+cd mobile
+npm install
+Copy-Item .env.example .env          # macOS/Linux: cp .env.example .env
+npx expo start                       # or build a dev client: npx expo run:android
+```
+
+- `EXPO_PUBLIC_API_URL` defaults to `http://10.0.2.2:8000` for the Android emulator; set it to your computer's LAN IP for a physical device.
+- The full-screen **Prominent Disclosure** is shown before any OS location dialog. Accepting requests foreground location first, then background location, and persists consent in AsyncStorage.
+- Background location and the `Wayora AI Safety Monitor` foreground notification require an Android development build (`npx expo run:android`); Expo Go does not support background location.
+- The GPS engine filters readings with accuracy worse than `25m` or stationary drift under `5m`, and polls every `20s` on-route or `5s` when off-route/elevated-risk.
+
+### 4. Tests & Build
 
 ```powershell
 # Backend tests (from repo root)
@@ -136,6 +163,10 @@ cd backend
 # Frontend type-check + production build
 cd ..\frontend
 npm run build
+
+# Mobile TypeScript check
+cd ..\mobile
+npx tsc --noEmit
 ```
 
 macOS/Linux equivalents:
@@ -143,9 +174,10 @@ macOS/Linux equivalents:
 ```bash
 cd backend && python -m pytest -v
 cd frontend && npm run build
+cd mobile && npx tsc --noEmit
 ```
 
-The GitHub Actions workflow in `.github/workflows/ci.yml` runs the same checks on every push and pull request to `main` (Python 3.12 backend job, Node.js 20 frontend job).
+The GitHub Actions workflow in `.github/workflows/ci.yml` runs the same checks on every push and pull request to `main` (Python 3.12 backend job, Node.js 20 frontend and mobile jobs).
 
 ### Key Configuration
 
@@ -159,6 +191,7 @@ The GitHub Actions workflow in `.github/workflows/ci.yml` runs the same checks o
 | `REQUIRE_AUTH` | `false` | Require JWT auth and ownership checks on protected routes |
 | `JWT_SECRET` | dev-only value | Must be replaced with a strong secret before any deployment |
 | `TWILIO_*` | empty | Optional verified SMS delivery for consenting contacts |
+| `EXPO_PUBLIC_API_URL` | `http://10.0.2.2:8000` | Mobile app FastAPI base URL (Android emulator host default) |
 
 `backend/.env` and `*.db` files are git-ignored; never commit secrets or local databases.
 

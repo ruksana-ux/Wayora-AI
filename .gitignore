@@ -9,3 +9,11 @@ __pycache__/
 node_modules/
 dist/
 .DS_Store
+
+# Mobile (Expo)
+mobile/node_modules/
+mobile/.expo/
+mobile/android/
+mobile/ios/
+mobile/.env
+mobile/.env.local
