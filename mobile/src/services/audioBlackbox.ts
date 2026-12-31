@@ -40,6 +40,10 @@ let loopPromise: Promise<void> | null = null;
 let wakeResolver: (() => void) | null = null;
 let retryBlockedKey: string | null = null;
 let retryBlockedUntil = 0;
+let forcedTripId: string | null = null;
+let forcedUntil = 0;
+
+export const SILENT_SOS_AUDIO_HOLD_MS = 90_000;
 
 const listeners = new Set<AudioBlackboxListener>();
 
@@ -293,6 +297,8 @@ async function runRecordingLoop(
 
 export async function stopAudioBlackbox(): Promise<AudioBlackboxSnapshot> {
   generation += 1;
+  forcedTripId = null;
+  forcedUntil = 0;
   const pendingLoop = loopPromise;
   const wasActive = snapshot.active;
   wakeChunkWindow();
@@ -329,12 +335,26 @@ export async function stopAudioBlackbox(): Promise<AudioBlackboxSnapshot> {
 export async function syncAudioBlackboxForRisk(
   tripId: string | null,
   riskLevel: string | null | undefined,
+  options?: { force?: boolean; holdMs?: number },
 ): Promise<AudioBlackboxSnapshot> {
-  const normalizedRisk =
+  const now = Date.now();
+  let normalizedRisk =
     typeof riskLevel === 'string' ? riskLevel.trim().toLowerCase() : null;
-  const shouldRecord = Boolean(tripId) && isElevatedRiskLevel(normalizedRisk);
+  if (options?.force && tripId) {
+    forcedTripId = tripId;
+    forcedUntil = now + Math.max(1_000, options.holdMs ?? SILENT_SOS_AUDIO_HOLD_MS);
+  }
+  let shouldRecord = Boolean(tripId) && isElevatedRiskLevel(normalizedRisk);
+  if (!shouldRecord && tripId && forcedTripId === tripId && forcedUntil > now) {
+    shouldRecord = true;
+    normalizedRisk = 'high';
+  }
 
   if (!shouldRecord) {
+    if (forcedTripId && (forcedTripId !== tripId || forcedUntil <= now)) {
+      forcedTripId = null;
+      forcedUntil = 0;
+    }
     if (snapshot.active || loopPromise || snapshot.status === 'recording') {
       return stopAudioBlackbox();
     }

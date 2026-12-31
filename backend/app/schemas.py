@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import Any, Optional, Literal
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 def utcnow():
     return datetime.now(timezone.utc)
@@ -45,6 +45,19 @@ class SOSRequest(BaseModel):
 class DeterrentCallRequest(BaseModel):
     trip_id: str
     note: str = "Passenger activated deterrent call mode"
+
+class CodePhraseUpdateRequest(BaseModel):
+    code_phrase: str = Field(
+        validation_alias=AliasChoices("code_phrase", "phrase", "discreet_code_phrase"),
+        min_length=1,
+        max_length=200,
+    )
+
+class SilentSOSRequest(BaseModel):
+    transcript: str = Field(min_length=1, max_length=2000)
+    lat: Optional[float] = Field(default=None, ge=-90, le=90)
+    lng: Optional[float] = Field(default=None, ge=-180, le=180)
+    silent_mode: bool = True
 
 class SimulationRequest(BaseModel):
     scenario: Literal["normal", "traffic_diversion", "off_route_scam", "long_stop"]

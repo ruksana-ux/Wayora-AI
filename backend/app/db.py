@@ -122,6 +122,20 @@ class DeviceToken(Base):
     )
 
 
+class CodePhraseConfig(Base):
+    """Hashed discreet voice SOS code phrase scoped per user (NULL = anonymous)."""
+
+    __tablename__ = "code_phrase_configs"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    owner_id: Mapped[Optional[str]] = mapped_column(String(36), index=True, nullable=True)
+    phrase_hash: Mapped[str] = mapped_column(String(128))
+    phrase_salt: Mapped[str] = mapped_column(String(64))
+    word_count: Mapped[int] = mapped_column(Integer)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc)
+    )
+
+
 def _ensure_schema_columns(sync_conn):
     inspector = inspect(sync_conn)
     if "trips" in inspector.get_table_names():

@@ -14,6 +14,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import CodePhraseCard from './src/components/CodePhraseCard';
 import LocationDisclosureModal, {
   getLocationConsent,
 } from './src/components/LocationDisclosureModal';
@@ -29,6 +30,7 @@ import {
   syncAudioBlackboxForRisk,
 } from './src/services/audioBlackbox';
 import type { AudioBlackboxSnapshot } from './src/services/audioBlackbox';
+import { stopVoiceCodePhraseListener } from './src/services/voiceCodePhrase';
 import {
   API_BASE_URL,
   FOREGROUND_NOTIFICATION_BODY,
@@ -447,8 +449,10 @@ export default function App() {
     setBusy(true);
     const tripToComplete = snapshot.tripId ?? activeTripId;
     try {
-      // Stop the microphone loop first, then clear local tracking state before the
-      // best-effort backend completion call so the 1s refresh cannot restart recording.
+      // Stop the voice listener and microphone loop first, then clear local tracking
+      // state before the best-effort backend completion call so the 1s refresh cannot
+      // restart listening or recording.
+      await stopVoiceCodePhraseListener();
       const stoppedAudio = await stopAudioBlackbox();
       setAudioSnapshot(stoppedAudio);
       await stopTripTracking();
@@ -860,6 +864,14 @@ export default function App() {
           </Pressable>
         </View>
 
+        <CodePhraseCard
+          apiBaseUrl={API_BASE_URL}
+          tripId={currentTripId}
+          isTracking={isTracking}
+          latitude={snapshot.lastLat}
+          longitude={snapshot.lastLng}
+        />
+
         {isTracking && currentTripId ? (
           <SafeHavenFareCard
             apiBaseUrl={API_BASE_URL}
@@ -1082,7 +1094,9 @@ export default function App() {
             GPS breadcrumbs and trusted contact numbers are encrypted in transit (HTTPS/WSS), kept
             within defined retention limits, and can be permanently deleted on request. During
             Level-2/Level-3 risk alerts, 15-second ambient audio chunks are encrypted at rest,
-            expire after 7 days, and are permanently deleted with your trip data.
+            expire after 7 days, and are permanently deleted with your trip data. The Discreet
+            Voice Guard matches your code phrase on-device and never records or stores speech
+            transcripts.
           </Text>
           <Pressable
             accessibilityRole="button"

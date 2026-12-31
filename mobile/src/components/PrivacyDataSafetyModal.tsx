@@ -31,6 +31,7 @@ interface DeletionCounts {
   audit_events?: number;
   device_tokens?: number;
   audio_chunks?: number;
+  code_phrase_configs?: number;
   user_account?: number;
 }
 
@@ -62,6 +63,10 @@ const RETENTION_ROWS: Array<{ label: string; value: string }> = [
   {
     label: 'Encrypted ambient audio chunks',
     value: `15-second chunks record only during Level-2/Level-3 risk alerts, are encrypted at rest, and expire automatically after ${AUDIO_EVIDENCE_RETENTION_DAYS} days or on deletion.`,
+  },
+  {
+    label: 'Discreet Voice Guard phrase',
+    value: 'The phrase is stored locally in AsyncStorage and as a salted SHA-256 hash on the backend; speech transcripts are matched on-device and never stored, and the hashed config is deleted with your data.',
   },
 ];
 
@@ -96,6 +101,7 @@ export default function PrivacyDataSafetyModal({
         `${counts.trip_shares ?? 0} share link(s)`,
         `${counts.audit_events ?? 0} audit event(s)`,
         `${counts.audio_chunks ?? 0} encrypted audio chunk(s)`,
+        `${counts.code_phrase_configs ?? 0} code-phrase config(s)`,
         `${counts.device_tokens ?? 0} push token(s)`,
         counts.user_account ? 'account' : '',
       ]
@@ -118,7 +124,7 @@ export default function PrivacyDataSafetyModal({
   const handleDeleteRequest = useCallback(() => {
     Alert.alert(
       'Delete all stored Wayora AI data?',
-      `This calls ${DATA_DELETION_ENDPOINT} and permanently deletes trip records, GPS route history, trusted contacts, share links, audit events, encrypted ambient audio chunks and push tokens for your account/device scope. This cannot be undone.`,
+      `This calls ${DATA_DELETION_ENDPOINT} and permanently deletes trip records, GPS route history, trusted contacts, share links, audit events, encrypted ambient audio chunks, the hashed voice code-phrase config and push tokens for your account/device scope. This cannot be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -164,7 +170,9 @@ export default function PrivacyDataSafetyModal({
               Your GPS breadcrumbs, trusted contact numbers and live safety updates are encrypted in
               transit (HTTPS/WSS), kept only for a limited retention window, and permanently deleted
               when you request deletion. Ambient audio chunks recorded during Level-2/Level-3 risk
-              alerts are encrypted at rest and expire after {AUDIO_EVIDENCE_RETENTION_DAYS} days.
+              alerts are encrypted at rest and expire after {AUDIO_EVIDENCE_RETENTION_DAYS} days. The
+              Discreet Voice Guard matches your code phrase on-device and never stores speech
+              transcripts; the backend stores only a salted hash of the phrase.
             </Text>
           </View>
 
@@ -193,7 +201,9 @@ export default function PrivacyDataSafetyModal({
             alerts.
           </Text>
 
-          <Text style={styles.sectionTitle}>3. Vehicle plate OCR &amp; encrypted audio blackbox</Text>
+          <Text style={styles.sectionTitle}>
+            3. Vehicle plate OCR, encrypted audio blackbox &amp; Discreet Voice Guard
+          </Text>
           <Text style={styles.bodyText}>
             When you scan a vehicle plate, the camera image is sent to the Wayora AI OCR endpoint
             only to read and normalize the Indian registration number and bind it to your active
@@ -208,6 +218,16 @@ export default function PrivacyDataSafetyModal({
             purged after {AUDIO_EVIDENCE_RETENTION_DAYS} days (at startup, trip completion, or via
             the purge endpoint), as well as immediately when you delete your data. Microphone access
             is required for this blackbox and can be denied or revoked in system settings.
+          </Text>
+          <Text style={styles.bodyText}>
+            The optional Discreet Voice Guard uses your phone&apos;s speech recognition (when the
+            native module is available) to match your personal code phrase on-device. Transcripts
+            are not recorded, stored, or uploaded except that a matched phrase is sent to{' '}
+            <Text style={styles.monoText}>POST /api/trips/{'{trip_id}'}/silent-sos</Text> so the
+            backend can verify the phrase and escalate a silent Level-3 SOS. The backend stores only
+            a salted SHA-256 hash of your configured phrase and never stores raw transcripts. Turning
+            hands-free listening OFF stops matching immediately; manual simulation works without
+            microphone access.
           </Text>
 
           <Text style={styles.sectionTitle}>4. Encryption in transit and at rest</Text>
@@ -235,8 +255,9 @@ export default function PrivacyDataSafetyModal({
             You can permanently delete your stored Wayora AI data at any time by calling{' '}
             <Text style={styles.monoText}>{DATA_DELETION_ENDPOINT}</Text> in the backend. For an
             authenticated account it deletes that account&apos;s trips, GPS route records, trusted
-            contacts, shared-trip links, audit events, encrypted ambient audio chunks, push tokens
-            and account row; for an anonymous device scope it deletes only anonymous records.
+            contacts, shared-trip links, audit events, encrypted ambient audio chunks, the hashed
+            voice code-phrase config, push tokens and account row; for an anonymous device scope it
+            deletes only anonymous records.
             In-memory live trip caches for deleted trips are cleared. Deletion is irreversible.
           </Text>
 

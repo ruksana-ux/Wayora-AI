@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import delete, select
 from .config import settings
-from .db import init_db, get_db, SessionLocal, User, Trip, TrustedContact, TripShare, AuditEvent, DeviceToken
+from .db import init_db, get_db, SessionLocal, User, Trip, TrustedContact, TripShare, AuditEvent, DeviceToken, CodePhraseConfig
 from .auth import hash_password, verify_password, create_access_token, get_optional_user, get_current_user, assert_owner
 from .schemas import (
     UserRegister,
@@ -26,8 +26,19 @@ from .schemas import (
     DeviceRegisterResponse,
     FallbackEventSync,
     VehiclePlateBindRequest,
+    CodePhraseUpdateRequest,
+    SilentSOSRequest,
 )
 from .ocr import normalize_plate, recognize_plate
+from .code_phrase import (
+    DEFAULT_CODE_PHRASE,
+    DEFAULT_CODE_PHRASE_NORMALIZED,
+    CodePhraseRecord,
+    build_code_phrase_record,
+    default_word_count,
+    transcript_matches_code_phrase,
+    validate_code_phrase,
+)
 from .evidence import (
     EVIDENCE_TTL_DAYS,
     DEFAULT_CHUNK_DURATION_MS,
@@ -124,6 +135,95 @@ async def login(body: UserLogin, db: AsyncSession = Depends(get_db)):
 @app.get("/api/auth/me")
 async def me(current_user: User = Depends(get_current_user)):
     return {"id": current_user.id, "email": current_user.email, "full_name": current_user.full_name}
+
+
+def _code_phrase_scope(owner_id: str | None):
+    if owner_id is None:
+        return CodePhraseConfig.owner_id.is_(None)
+    return CodePhraseConfig.owner_id == owner_id
+
+
+async def _get_code_phrase_config(db: AsyncSession, owner_id: str | None) -> CodePhraseConfig | None:
+    stmt = select(CodePhraseConfig).where(_code_phrase_scope(owner_id))
+    return (await db.execute(stmt)).scalars().first()
+
+
+def _serialize_code_phrase_config(config: CodePhraseConfig | None) -> dict:
+    if config is None:
+        return {
+            "configured": False,
+            "is_default": True,
+            "word_count": default_word_count(),
+            "updated_at": None,
+            "default_phrase": DEFAULT_CODE_PHRASE,
+        }
+    return {
+        "configured": True,
+        "is_default": False,
+        "word_count": config.word_count,
+        "updated_at": config.updated_at.isoformat() if config.updated_at else None,
+        "default_phrase": DEFAULT_CODE_PHRASE,
+    }
+
+
+@app.get("/api/users/me/code-phrase")
+async def get_code_phrase(
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(get_optional_user),
+):
+    owner_id = current_user.id if current_user else None
+    config = await _get_code_phrase_config(db, owner_id)
+    return {
+        **_serialize_code_phrase_config(config),
+        "scope": "authenticated_user" if current_user else "anonymous",
+    }
+
+
+@app.post("/api/users/me/code-phrase")
+async def set_code_phrase(
+    body: CodePhraseUpdateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(get_optional_user),
+):
+    """Store a hashed discreet voice SOS code phrase for the caller's scope."""
+    try:
+        normalized = validate_code_phrase(body.code_phrase)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    owner_id = current_user.id if current_user else None
+    record = build_code_phrase_record(normalized)
+    now = datetime.now(timezone.utc)
+    config = await _get_code_phrase_config(db, owner_id)
+    if config is None:
+        config = CodePhraseConfig(
+            owner_id=owner_id,
+            phrase_hash=record.phrase_hash,
+            phrase_salt=record.salt,
+            word_count=record.word_count,
+            updated_at=now,
+        )
+        db.add(config)
+    else:
+        config.phrase_hash = record.phrase_hash
+        config.phrase_salt = record.salt
+        config.word_count = record.word_count
+        config.updated_at = now
+    await db.commit()
+    await db.refresh(config)
+    audit_logger.info(
+        "event=code_phrase_updated user_id=%s words=%s is_default=%s",
+        owner_id,
+        record.word_count,
+        normalized == DEFAULT_CODE_PHRASE_NORMALIZED,
+    )
+    return {
+        "configured": True,
+        "is_default": normalized == DEFAULT_CODE_PHRASE_NORMALIZED,
+        "word_count": record.word_count,
+        "updated_at": config.updated_at.isoformat() if config.updated_at else now.isoformat(),
+        "default_phrase": DEFAULT_CODE_PHRASE,
+        "message": "Discreet code phrase saved.",
+    }
 
 @app.post("/api/devices/register", response_model=DeviceRegisterResponse)
 async def register_device(
@@ -965,10 +1065,12 @@ async def _delete_user_data_scope(db: AsyncSession, owner_id: str | None) -> dic
         trip_scope = Trip.owner_id.is_(None)
         contact_scope = TrustedContact.owner_id.is_(None)
         device_scope = DeviceToken.user_id.is_(None)
+        code_phrase_scope = CodePhraseConfig.owner_id.is_(None)
     else:
         trip_scope = Trip.owner_id == owner_id
         contact_scope = TrustedContact.owner_id == owner_id
         device_scope = DeviceToken.user_id == owner_id
+        code_phrase_scope = CodePhraseConfig.owner_id == owner_id
 
     trip_ids = list((await db.execute(select(Trip.id).where(trip_scope))).scalars().all())
     deleted_shares = 0
@@ -985,6 +1087,7 @@ async def _delete_user_data_scope(db: AsyncSession, owner_id: str | None) -> dic
     trips_result = await db.execute(delete(Trip).where(trip_scope))
     contacts_result = await db.execute(delete(TrustedContact).where(contact_scope))
     devices_result = await db.execute(delete(DeviceToken).where(device_scope))
+    code_phrase_result = await db.execute(delete(CodePhraseConfig).where(code_phrase_scope))
     deleted_user_account = 0
     if owner_id is not None:
         user_result = await db.execute(delete(User).where(User.id == owner_id))
@@ -1009,6 +1112,7 @@ async def _delete_user_data_scope(db: AsyncSession, owner_id: str | None) -> dic
         "audit_events": deleted_audit_events,
         "device_tokens": max(0, devices_result.rowcount or 0),
         "audio_chunks": deleted_audio_chunks,
+        "code_phrase_configs": max(0, code_phrase_result.rowcount or 0),
         "user_account": deleted_user_account,
     }
 
@@ -1132,6 +1236,121 @@ async def sos(trip_id: str, body: SOSRequest, db: AsyncSession = Depends(get_db)
         "police_dispatch": "not configured; use your local official emergency channel",
         "message": "SOS event recorded. Do not assume help has arrived unless a contact or authority confirms.",
     }
+
+
+@app.post("/api/trips/{trip_id}/silent-sos")
+async def silent_sos(
+    trip_id: str,
+    body: SilentSOSRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(get_optional_user),
+):
+    """Escalate a trip to Level-3 when the user's discreet code phrase is spoken.
+
+    The response always stays calm and inconspicuous. Non-matching transcripts
+    never create a SOS audit event, push notification, or contact dispatch.
+    """
+    trip = await db.get(Trip, trip_id)
+    if not trip:
+        raise HTTPException(404, "Trip not found")
+    assert_owner(trip.owner_id, current_user)
+    owner_id = current_user.id if current_user else None
+    config = await _get_code_phrase_config(db, owner_id)
+    record = (
+        CodePhraseRecord(
+            phrase_hash=config.phrase_hash,
+            salt=config.phrase_salt,
+            word_count=config.word_count,
+        )
+        if config is not None
+        else None
+    )
+    if not transcript_matches_code_phrase(body.transcript, record):
+        audit_logger.info(
+            "event=silent_code_phrase_no_match trip_id=%s user_id=%s",
+            trip.id,
+            owner_id,
+        )
+        return {"triggered": False, "silent_ack": "No reminder needed.", "sos_level": 0}
+
+    now = datetime.now(timezone.utc)
+    audit_logger.warning(
+        "event=silent_code_phrase_sos trip_id=%s user_id=%s sos_level=3 silent_mode=%s lat=%s lng=%s",
+        trip.id,
+        owner_id,
+        body.silent_mode,
+        body.lat,
+        body.lng,
+    )
+    db.add(
+        AuditEvent(
+            trip_id=trip_id,
+            event_type="silent_code_phrase_sos",
+            detail=json.dumps(
+                {
+                    "sos_level": 3,
+                    "severity": "critical",
+                    "source": "voice_code_phrase",
+                    "silent_mode": body.silent_mode,
+                    "matched": True,
+                    "lat": body.lat,
+                    "lng": body.lng,
+                }
+            ),
+        )
+    )
+    await db.commit()
+    metrics.record_alert_dispatched("high")
+    last_push_state[trip.id] = ("high", now)
+
+    location_clause = ""
+    if body.lat is not None and body.lng is not None:
+        location_clause = (
+            f" Last known location: {body.lat:.6f}, {body.lng:.6f}. "
+            f"Maps: https://www.google.com/maps/search/?api=1&query={body.lat:.6f},{body.lng:.6f}."
+        )
+    contact_stmt = (
+        select(TrustedContact).where(TrustedContact.owner_id == owner_id)
+        if owner_id
+        else select(TrustedContact).where(TrustedContact.owner_id.is_(None))
+    )
+    contacts = (await db.execute(contact_stmt)).scalars().all()
+    contact_message = (
+        f"Wayora AI silent SOS: the passenger used their discreet code phrase on trip {trip_id}."
+        f"{location_clause} Contact the passenger directly. This alert is not a police dispatch."
+    )
+    dispatch = await dispatch_sos_notifications(contacts, contact_message)
+
+    push_alert = {
+        "type": "silent_code_phrase_sos",
+        "trip_id": trip_id,
+        "risk_level": "high",
+        "risk_score": 100,
+        "sos_level": 3,
+        "lat": body.lat,
+        "lng": body.lng,
+        "message": (
+            f"Level-3 Critical SOS: discreet code phrase matched on trip {trip_id[:8]}. "
+            "Open Wayora AI or contact the passenger directly."
+        ),
+    }
+    push_tokens = await get_device_tokens_for_owner(db, owner_id)
+    try:
+        await dispatch_high_priority_alert_push(push_tokens, push_alert, solo_mode=trip.solo_mode)
+    except Exception:
+        audit_logger.exception("High-priority silent SOS push dispatch failed for trip %s", trip_id)
+
+    await broadcast(
+        trip_id,
+        {
+            "type": "silent_sos_recorded",
+            "trip_id": trip_id,
+            "sos_level": 3,
+            "silent_mode": body.silent_mode,
+            "verified_deliveries": dispatch["verified_deliveries"],
+        },
+    )
+    return {"triggered": True, "silent_ack": "Reminder noted.", "sos_level": 3}
 
 
 @app.post("/api/trips/{trip_id}/fallback-events")

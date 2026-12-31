@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#06141D" />
   <meta
     name="description"
-    content="Wayora AI Privacy Policy and Google Play Data Safety disclosure: GPS breadcrumbs, trusted contacts, vehicle plate OCR, encrypted ambient audio blackbox chunks with 7-day TTL, HTTPS/WSS and at-rest encryption, retention limits, and permanent data deletion via DELETE /api/users/me/data."
+    content="Wayora AI Privacy Policy and Google Play Data Safety disclosure: GPS breadcrumbs, trusted contacts, vehicle plate OCR, encrypted ambient audio blackbox chunks with 7-day TTL, Discreet Voice Guard hashed code phrase, HTTPS/WSS and at-rest encryption, retention limits, and permanent data deletion via DELETE /api/users/me/data."
   />
   <title>Privacy Policy &amp; Data Safety — Wayora AI</title>
   <style>
@@ -588,7 +588,9 @@
         Your GPS breadcrumbs, trusted contact numbers, live safety updates, and encrypted ambient
         audio evidence chunks are encrypted in transit (HTTPS/WSS), kept only for a limited
         retention window, and permanently deleted when you request deletion. Audio chunks expire
-        automatically after 7 days.
+        automatically after 7 days. The optional Discreet Voice Guard matches your code phrase
+        on-device, stores only a salted hash of the phrase on the backend, and never stores raw
+        speech transcripts.
       </div>
     </div>
   </header>
@@ -601,7 +603,7 @@
         <li><a href="#collect">Data we collect</a></li>
         <li><a href="#location">Location &amp; GPS breadcrumbs</a></li>
         <li><a href="#contacts">Trusted contacts &amp; emergency SMS</a></li>
-        <li><a href="#audio">Vehicle plate OCR &amp; encrypted audio blackbox</a></li>
+        <li><a href="#audio">Vehicle plate OCR, audio blackbox &amp; Discreet Voice Guard</a></li>
         <li><a href="#encryption">Encryption &amp; security</a></li>
         <li><a href="#retention">Retention limits</a></li>
         <li><a href="#deletion">Permanent deletion</a></li>
@@ -636,6 +638,7 @@
           <li>Limited retention</li>
           <li>Permanent deletion on request</li>
           <li>Audio recorded only during Level-2/3 risk alerts, encrypted at rest, 7-day TTL</li>
+          <li>Voice code phrase matched on-device; only a salted hash stored on the server</li>
         </ul>
         <div class="note">
           <strong>Emergency notice:</strong> Wayora AI is not an emergency dispatch service. Safe
@@ -704,6 +707,11 @@
                 <td>15-second ambient audio chunks, SHA-256 checksum, chunk metadata (trip ID, sequence number, timestamps)</td>
                 <td>Only while a Level-2 or Level-3 risk alert is active on an active trip; encrypted at rest in <code>backend/evidence_vault/</code> and auto-purged after 7 days.</td>
               </tr>
+              <tr>
+                <th scope="row">Discreet Voice Guard code phrase</th>
+                <td>Local phrase in AsyncStorage; salted SHA-256 hash, salt, word count and update time on the backend (<code>code_phrase_configs</code>). Speech transcripts are matched on-device and are never stored.</td>
+                <td>When you save a personal code phrase, or use the default phrase. A matched phrase starts a silent Level-3 SOS; the phrase hash is deleted with your data.</td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -711,7 +719,8 @@
           We do not request access to your device's address book, photos, files, or SMS inbox.
           Contacts for emergency SMS are typed by you. Camera access is used only to scan a vehicle
           plate, and microphone access is used only for the encrypted ambient audio blackbox during
-          Level-2/Level-3 risk alerts.
+          Level-2/Level-3 risk alerts and, when you turn hands-free listening on, for optional
+          on-device speech recognition in the Discreet Voice Guard.
         </p>
       </section>
 
@@ -795,7 +804,7 @@
       </section>
 
       <section class="card" id="audio">
-        <h2><span class="num">05</span>Vehicle plate OCR &amp; encrypted ambient audio blackbox</h2>
+        <h2><span class="num">05</span>Vehicle plate OCR, encrypted ambient audio blackbox &amp; Discreet Voice Guard</h2>
         <h3>Vehicle plate scanning</h3>
         <p>
           When you tap <strong>Scan Vehicle Plate</strong>, the app requests camera permission and
@@ -821,6 +830,23 @@
           <li><strong>7-day TTL:</strong> chunks expire 7 days after creation and are permanently purged at application startup, on trip completion, via <code>POST /api/evidence/purge-expired</code>, and whenever you delete your data.</li>
           <li><strong>Deletable:</strong> <code>DELETE /api/users/me/data</code> permanently deletes your audio chunk metadata rows and encrypted vault files as well as your trips and account data.</li>
           <li><strong>Not shared:</strong> raw audio chunks are never returned by the public API or shared with trusted contacts in this release.</li>
+        </ul>
+        <h3>Discreet Voice Guard (optional code-phrase SOS)</h3>
+        <p>
+          When you enable hands-free listening, the app uses your phone's speech recognition (when
+          the optional native recognition module is available) to match your personal code phrase
+          <strong>on-device</strong>. Transcripts are not recorded, saved, or uploaded as speech
+          history. A per-trip transcript excerpt is sent to
+          <code>POST /api/trips/{trip_id}/silent-sos</code> only when the phrase appears to match,
+          so the backend can verify the match and escalate a silent Level-3 SOS; the backend never
+          stores the raw transcript or raw phrase.
+        </p>
+        <ul>
+          <li><strong>Hashed storage:</strong> your code phrase is stored locally in AsyncStorage and on the backend only as <code>sha256(salt:phrase)</code> with a random per-record salt plus the normalized word count in <code>code_phrase_configs</code>.</li>
+          <li><strong>Default phrase:</strong> if you never configure a phrase, the documented default <code>"remind me to water the plants"</code> is used for verification.</li>
+          <li><strong>Silent escalation:</strong> a verified match creates a <code>silent_code_phrase_sos</code> audit event (no raw transcript), triggers configured high-priority push and consent-gated trusted-contact notifications with your trip ID and last known location, and can start the encrypted 15-second audio blackbox and offline SMS fallback.</li>
+          <li><strong>Control:</strong> turning <strong>Hands-free Listening OFF</strong> stops speech matching immediately, and you can change or delete the phrase at any time. Manual simulation works without microphone access.</li>
+          <li><strong>Deletable:</strong> <code>DELETE /api/users/me/data</code> deletes your hashed code-phrase config (<code>code_phrase_configs</code>); clearing app storage or uninstalling removes the local phrase.</li>
         </ul>
       </section>
 
@@ -906,6 +932,16 @@
                 <td>TTL expiry, trip completion purge, or immediate permanent deletion via <code>DELETE /api/users/me/data</code></td>
               </tr>
               <tr>
+                <th scope="row">Discreet Voice Guard code phrase</th>
+                <td>Local phrase in AsyncStorage and salted hash on the backend until you change it, delete your data, or uninstall the app</td>
+                <td>Save a new phrase (overwrites), data deletion (<code>DELETE /api/users/me/data</code>), clear app storage, or uninstall</td>
+              </tr>
+              <tr>
+                <th scope="row">Voice transcripts</th>
+                <td>Not retained — matched on-device; a matched excerpt is processed transiently by <code>POST /api/trips/{trip_id}/silent-sos</code> and never persisted</td>
+                <td>Immediate (in-memory only)</td>
+              </tr>
+              <tr>
                 <th scope="row">Backup copies</th>
                 <td>Expire under the same documented retention window</td>
                 <td>Retention expiry</td>
@@ -930,12 +966,14 @@
           <li>
             <strong>Authenticated request:</strong> deletes that account's trips, GPS route records,
             trusted contacts, shared-trip links, audit events, encrypted ambient audio chunks and
-            their vault files, push device tokens, and the user account row itself. The bearer token
-            stops working immediately afterward.
+            their vault files, the hashed Discreet Voice Guard code-phrase config, push device
+            tokens, and the user account row itself. The bearer token stops working immediately
+            afterward.
           </li>
           <li>
             <strong>Anonymous request:</strong> deletes only anonymous records (those not owned by
-            any account), leaving all other users' data untouched.
+            any account), including the anonymous code-phrase config if present, leaving all other
+            users' data untouched.
           </li>
           <li>
             <strong>In-memory caches:</strong> live caches and WebSocket connections for deleted
