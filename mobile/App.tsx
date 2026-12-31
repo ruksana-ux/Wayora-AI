@@ -18,8 +18,17 @@ import LocationDisclosureModal, {
   getLocationConsent,
 } from './src/components/LocationDisclosureModal';
 import type { DisclosureResult } from './src/components/LocationDisclosureModal';
+import PlateScannerModal from './src/components/PlateScannerModal';
 import PrivacyDataSafetyModal from './src/components/PrivacyDataSafetyModal';
 import SafeHavenFareCard from './src/components/SafeHavenFareCard';
+import {
+  formatAudioBlackboxLabel,
+  getAudioBlackboxSnapshot,
+  stopAudioBlackbox,
+  subscribeToAudioBlackbox,
+  syncAudioBlackboxForRisk,
+} from './src/services/audioBlackbox';
+import type { AudioBlackboxSnapshot } from './src/services/audioBlackbox';
 import {
   API_BASE_URL,
   FOREGROUND_NOTIFICATION_BODY,
@@ -169,6 +178,12 @@ export default function App() {
     getLastKnownNetworkState(),
   );
   const [vehicleRegistration, setVehicleRegistration] = useState('');
+  const [plateScannerVisible, setPlateScannerVisible] = useState(false);
+  const [vehiclePlate, setVehiclePlate] = useState<string | null>(null);
+  const [pendingVehiclePlate, setPendingVehiclePlate] = useState<string | null>(null);
+  const [audioSnapshot, setAudioSnapshot] = useState<AudioBlackboxSnapshot>(() =>
+    getAudioBlackboxSnapshot(),
+  );
   const [contactsInput, setContactsInput] = useState('');
   const [emergencySummary, setEmergencySummary] = useState<OfflineFallbackSummary>({
     pendingCount: 0,
@@ -199,6 +214,11 @@ export default function App() {
       if (nextSnapshot.active) {
         await syncAdaptivePolling();
       }
+      const nextAudioSnapshot = await syncAudioBlackboxForRisk(
+        nextSnapshot.tripId,
+        nextSnapshot.lastRiskLevel,
+      );
+      setAudioSnapshot(nextAudioSnapshot);
     } catch {
       // Keep the last known state if a refresh fails transiently.
     }
@@ -207,6 +227,7 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
     let unsubscribeNetwork: (() => void) | null = null;
+    let unsubscribeAudio: (() => void) | null = null;
 
     const bootstrap = async () => {
       const consent = await getLocationConsent();
@@ -245,6 +266,12 @@ export default function App() {
       if (!mounted) {
         return;
       }
+
+      unsubscribeAudio = subscribeToAudioBlackbox((nextAudioSnapshot) => {
+        if (mounted) {
+          setAudioSnapshot(nextAudioSnapshot);
+        }
+      });
 
       unsubscribeNetwork = subscribeToNetworkState((nextNetwork) => {
         if (!mounted) {
@@ -292,6 +319,7 @@ export default function App() {
       clearInterval(timer);
       subscription.remove();
       unsubscribeNetwork?.();
+      unsubscribeAudio?.();
     };
   }, [refreshRuntimeState]);
 
@@ -369,9 +397,37 @@ export default function App() {
 
       await startTripTracking(trip.trip_id);
       setActiveTripId(trip.trip_id);
-      setMessage(
-        'Trip active. Wayora AI is monitoring your route with background location updates.',
-      );
+      setVehiclePlate(null);
+      let startMessage =
+        'Trip active. Wayora AI is monitoring your route with background location updates.';
+      if (pendingVehiclePlate) {
+        try {
+          const bindResponse = await fetch(
+            `${API_BASE_URL}/api/trips/${trip.trip_id}/vehicle-plate`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ plate: pendingVehiclePlate }),
+            },
+          );
+          if (bindResponse.ok) {
+            const bindBody = (await bindResponse.json()) as {
+              normalized_plate?: string;
+              vehicle_plate?: string;
+            };
+            const boundPlate =
+              bindBody.normalized_plate ?? bindBody.vehicle_plate ?? pendingVehiclePlate;
+            setVehiclePlate(boundPlate);
+            setPendingVehiclePlate(null);
+            startMessage = `Trip active. Vehicle ${boundPlate} bound to this trip. Wayora AI is monitoring your route.`;
+          } else {
+            startMessage = `Trip active. Pending plate ${pendingVehiclePlate} could not be bound automatically; scan again during the trip.`;
+          }
+        } catch {
+          startMessage = `Trip active. Pending plate ${pendingVehiclePlate} could not be bound; scan again during the trip.`;
+        }
+      }
+      setMessage(startMessage);
       await refreshRuntimeState();
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'Unknown error';
@@ -381,7 +437,7 @@ export default function App() {
     } finally {
       setBusy(false);
     }
-  }, [busy, refreshRuntimeState, snapshot.active]);
+  }, [busy, pendingVehiclePlate, refreshRuntimeState, snapshot.active]);
 
   const handleStopTrip = useCallback(async () => {
     if (busy || !snapshot.active) {
@@ -391,6 +447,15 @@ export default function App() {
     setBusy(true);
     const tripToComplete = snapshot.tripId ?? activeTripId;
     try {
+      // Stop the microphone loop first, then clear local tracking state before the
+      // best-effort backend completion call so the 1s refresh cannot restart recording.
+      const stoppedAudio = await stopAudioBlackbox();
+      setAudioSnapshot(stoppedAudio);
+      await stopTripTracking();
+      setActiveTripId(null);
+      setTripOrigin(null);
+      setVehiclePlate(null);
+      setPendingVehiclePlate(null);
       if (tripToComplete) {
         try {
           await fetch(`${API_BASE_URL}/api/trips/${tripToComplete}/complete`, {
@@ -400,9 +465,6 @@ export default function App() {
           // Stopping local monitoring must still succeed if the backend is unreachable.
         }
       }
-      await stopTripTracking();
-      setActiveTripId(null);
-      setTripOrigin(null);
       setMessage('Trip ended. Background location monitoring stopped.');
       await refreshRuntimeState();
     } catch (error) {
@@ -412,6 +474,19 @@ export default function App() {
       setBusy(false);
     }
   }, [activeTripId, busy, refreshRuntimeState, snapshot.active, snapshot.tripId]);
+
+  const handlePlateVerified = useCallback((plate: string, boundToTrip: boolean) => {
+    if (boundToTrip) {
+      setVehiclePlate(plate);
+      setPendingVehiclePlate(null);
+      setMessage(`Vehicle plate ${plate} verified and bound to the active trip.`);
+    } else {
+      setPendingVehiclePlate(plate);
+      setMessage(
+        `Vehicle plate ${plate} verified. It will bind automatically when you start a trip.`,
+      );
+    }
+  }, []);
 
   const handleSaveEmergencySettings = useCallback(async () => {
     try {
@@ -510,6 +585,12 @@ export default function App() {
   const lastFallbackEvent = emergencySummary.lastEvent;
   const safeHavenLatitude = snapshot.lastLat ?? tripOrigin?.lat ?? null;
   const safeHavenLongitude = snapshot.lastLng ?? tripOrigin?.lng ?? null;
+  const vehicleBadgeLabel = vehiclePlate
+    ? `Vehicle Bound: ${vehiclePlate}`
+    : pendingVehiclePlate
+      ? `Vehicle Bound: Pending ${pendingVehiclePlate}`
+      : 'Vehicle Bound: Not bound';
+  const audioBadgeLabel = formatAudioBlackboxLabel(audioSnapshot);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -524,6 +605,13 @@ export default function App() {
         visible={privacyVisible}
         onClose={() => setPrivacyVisible(false)}
         apiBaseUrl={API_BASE_URL}
+      />
+      <PlateScannerModal
+        visible={plateScannerVisible}
+        onClose={() => setPlateScannerVisible(false)}
+        apiBaseUrl={API_BASE_URL}
+        tripId={currentTripId}
+        onPlateVerified={handlePlateVerified}
       />
 
       <ScrollView contentContainerStyle={styles.container}>
@@ -555,6 +643,25 @@ export default function App() {
 
         <View style={styles.messageBox}>
           <Text style={styles.messageText}>{message}</Text>
+        </View>
+
+        <View style={styles.badgeRow}>
+          <View
+            style={[
+              styles.evidenceBadge,
+              (vehiclePlate || pendingVehiclePlate) && styles.evidenceBadgeActive,
+            ]}
+          >
+            <Text style={styles.evidenceBadgeText}>{vehicleBadgeLabel}</Text>
+          </View>
+          <View
+            style={[
+              styles.evidenceBadge,
+              audioSnapshot.active && styles.evidenceBadgeRecording,
+            ]}
+          >
+            <Text style={styles.evidenceBadgeText}>{audioBadgeLabel}</Text>
+          </View>
         </View>
 
         <View style={styles.card}>
@@ -692,6 +799,65 @@ export default function App() {
               <Text style={styles.dangerButtonText}>Stop Trip</Text>
             </Pressable>
           </View>
+        </View>
+
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardTitle}>Vehicle Plate &amp; Audio Blackbox</Text>
+            <View style={[styles.modePill, audioSnapshot.active && styles.modePillHigh]}>
+              <Text
+                style={[
+                  styles.modePillText,
+                  audioSnapshot.active && styles.modePillTextHigh,
+                ]}
+              >
+                {audioSnapshot.active ? 'Recording' : 'Standby'}
+              </Text>
+            </View>
+          </View>
+          <Text style={styles.helper}>
+            Scan the vehicle number plate before boarding or during an active trip. Encrypted
+            15-second ambient audio chunks record only during Level-2/Level-3 risk alerts and
+            expire automatically after 7 days.
+          </Text>
+          <View style={styles.detailRows}>
+            <Text style={styles.detailText}>
+              Vehicle plate:{' '}
+              {vehiclePlate
+                ? vehiclePlate
+                : pendingVehiclePlate
+                  ? `${pendingVehiclePlate} (binds on trip start)`
+                  : 'Not bound'}
+            </Text>
+            <Text style={styles.detailText}>
+              Audio blackbox: {audioSnapshot.active ? 'Recording 15s Chunk' : 'Standby'}
+            </Text>
+            <Text style={styles.detailText}>
+              Encrypted chunks uploaded: {audioSnapshot.uploadedChunks}
+            </Text>
+            {audioSnapshot.lastUploadedChunkId ? (
+              <Text style={styles.detailText}>
+                Last chunk: {audioSnapshot.lastUploadedChunkId.slice(0, 18)}...
+              </Text>
+            ) : null}
+            {audioSnapshot.lastChecksum ? (
+              <Text style={styles.detailText}>
+                SHA-256: {audioSnapshot.lastChecksum.slice(0, 24)}...
+              </Text>
+            ) : null}
+            {audioSnapshot.lastError ? (
+              <Text style={styles.errorText}>{audioSnapshot.lastError}</Text>
+            ) : null}
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Scan vehicle plate"
+            testID="open-plate-scanner-button"
+            onPress={() => setPlateScannerVisible(true)}
+            style={({ pressed }) => [styles.saveButton, pressed && styles.buttonPressed]}
+          >
+            <Text style={styles.saveButtonText}>Scan Vehicle Plate</Text>
+          </Pressable>
         </View>
 
         {isTracking && currentTripId ? (
@@ -914,8 +1080,9 @@ export default function App() {
           </View>
           <Text style={styles.helper}>
             GPS breadcrumbs and trusted contact numbers are encrypted in transit (HTTPS/WSS), kept
-            within defined retention limits, and can be permanently deleted on request. Audio clips
-            are not recorded in this release.
+            within defined retention limits, and can be permanently deleted on request. During
+            Level-2/Level-3 risk alerts, 15-second ambient audio chunks are encrypted at rest,
+            expire after 7 days, and are permanently deleted with your trip data.
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -1022,6 +1189,32 @@ const styles = StyleSheet.create({
     backgroundColor: '#0B2432',
     paddingHorizontal: 14,
     paddingVertical: 12,
+  },
+  badgeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  evidenceBadge: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: '#244453',
+    backgroundColor: '#0E2230',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  evidenceBadgeActive: {
+    borderColor: '#1E6B62',
+    backgroundColor: '#0B2F2C',
+  },
+  evidenceBadgeRecording: {
+    borderColor: '#9A5B1A',
+    backgroundColor: '#3A1F0B',
+  },
+  evidenceBadgeText: {
+    color: '#D8F3EE',
+    fontSize: 11.5,
+    fontWeight: '800',
   },
   messageText: {
     color: '#CBE8F2',

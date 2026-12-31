@@ -1,8 +1,8 @@
-# Google Play Release &amp; Data Safety Compliance — Wayora AI Mobile (Phase 3)
+# Google Play Release &amp; Data Safety Compliance - Wayora AI Mobile (Phase 4)
 
 This document maps the Wayora AI Android app (`com.ruksanaux.wayoraai`) to Google Play's
-prominent-disclosure, background-location, and Data Safety requirements, and provides the
-release checklist for the Phase 3 build.
+prominent-disclosure, background-location, camera/microphone, and Data Safety requirements, and
+provides the release checklist for the Phase 4 build.
 
 - **App name:** Wayora AI
 - **Android package:** `com.ruksanaux.wayoraai`
@@ -13,7 +13,34 @@ release checklist for the Phase 3 build.
 
 ---
 
-## 1. Phase 3 release highlights
+## 1. Phase 4 release highlights
+
+- **Vehicle plate OCR scanner:** `mobile/src/components/PlateScannerModal.tsx` uses
+  `expo-camera` to snap the vehicle registration plate before boarding or during an active trip,
+  with manual entry and sample Indian plates (`KA-06-AB-1234`, `KA 01 MH 9999`,
+  `24-BH-1234-AA`) for emulators. `POST /api/ocr/plate` accepts multipart image upload, base64
+  image, or raw text, runs `pytesseract` + Pillow when available with a deterministic
+  regex/heuristic fallback (`backend/app/ocr.py`), normalizes standard and Bharat-series Indian
+  plates, and binds the verified `vehicle_plate` to the active trip. Invalid OCR text returns
+  HTTP 200 with `valid: false`; unreadable/unsupported payloads return 422. A dedicated
+  `POST /api/trips/{trip_id}/vehicle-plate` endpoint is also available.
+- **Encrypted ambient audio blackbox:** `mobile/src/services/audioBlackbox.ts` records 15-second
+  ambient chunks only while an active trip is in Level-2 (medium) or Level-3 (high) risk and
+  stops cleanly when risk resolves or the trip ends. Chunks upload to
+  `POST /api/trips/{trip_id}/audio-chunks`; `backend/app/evidence.py` encrypts each chunk at rest
+  with `cryptography.Fernet` (or an authenticated HMAC-SHA256 stream-cipher fallback) in
+  `backend/evidence_vault/` (gitignored), stores metadata (`chunk_id`, `trip_id`,
+  `sequence_num`, `sha256_checksum`, `created_at`, `expires_at`) in the database, and enforces a
+  **7-day TTL** with automatic purges at startup, on trip completion, via
+  `POST /api/evidence/purge-expired`, and on explicit `DELETE /api/users/me/data`.
+- **In-app status badges:** the active trip screen shows `Vehicle Bound: <plate>` and
+  `Audio Blackbox: Standby` / `Audio Blackbox: Recording 15s Chunk`, plus encrypted chunk count,
+  last chunk ID, and SHA-256 checksum.
+- **Updated privacy disclosure:** `docs/privacy.html` and `PrivacyDataSafetyModal.tsx` document
+  camera/microphone permissions, ephemeral plate OCR, encrypted ambient audio chunks, 7-day TTL,
+  at-rest encryption, and deletion.
+
+### Phase 3 capabilities (retained)
 
 - **Traffic-aware fare auditor &amp; tamper-evident receipt:** `GET /api/trips/{trip_id}/fare-audit`
   returns a **Trip Fare &amp; Route Audit Receipt** grounded in the local Karnataka/Bengaluru
@@ -29,10 +56,10 @@ release checklist for the Phase 3 build.
   `SafeHavenFareCard` with **Navigate to Safe Haven**, live fare status
   (`Fair Route` / `Potential Overcharge: +₹X`), and **Export Dispute Receipt**.
 - **Privacy &amp; Data Safety in-app + static policy:** `mobile/src/components/PrivacyDataSafetyModal.tsx`
-  mirrors the responsive static `docs/privacy.html`: GPS breadcrumbs, trusted contacts, future
-  encrypted audio clips, HTTPS/WSS encryption, retention limits (30-point rolling in-memory
-  buffer cleared at trip end; 90-day stored record retention), and permanent deletion via
-  `DELETE /api/users/me/data`.
+  mirrors the responsive static `docs/privacy.html`: GPS breadcrumbs, trusted contacts, plate OCR,
+  encrypted ambient audio chunks, HTTPS/WSS and at-rest encryption, retention limits (30-point
+  rolling in-memory buffer cleared at trip end; 90-day stored record retention; 7-day audio chunk
+  TTL), and permanent deletion via `DELETE /api/users/me/data`.
 - **Strict background-location gating:** `LocationDisclosureModal.tsx` only requests
   `ACCESS_BACKGROUND_LOCATION` after an explicit **Accept &amp; Continue** press.
   `locationTracker.ts` refuses to start or continue background monitoring without a stored
@@ -58,10 +85,12 @@ Declared in `mobile/app.json` (`expo.android.permissions` + `expo-location` plug
 | `FOREGROUND_SERVICE` | Runs the persistent "Wayora AI Safety Monitor" foreground service that keeps trip monitoring alive and visible to the user. | Visible ongoing notification while monitoring is active; user can stop the trip at any time. |
 | `FOREGROUND_SERVICE_LOCATION` | Android 14+ requires a typed foreground service for location access; required for the location foreground service. | Same visible ongoing notification and active-trip control. |
 | `POST_NOTIFICATIONS` | Android 13+ runtime permission for the high-importance `wayora_sos_alerts` channel (SOS/safety alerts) and foreground-service monitoring notification. | Requested by the app with graceful fallback if denied; push registration status is shown in-app. |
+| `CAMERA` | Snaps the vehicle number plate and sends the image to `POST /api/ocr/plate` for OCR so the normalized registration number can be bound to the active trip. The photo is not stored by the app. | Requested lazily only when the user taps scan in `PlateScannerModal`; manual/sample plate entry remains available if denied. |
+| `RECORD_AUDIO` | Records 15-second ambient audio chunks only while an active trip is in a Level-2/Level-3 (medium/high) risk state for the encrypted audio blackbox. Recording stops when risk resolves or the trip ends. | Requested at the first elevated-risk recording attempt; denied permission disables only the audio blackbox and shows a clear in-app error; chunks expire after 7 days and are encrypted at rest. |
 
-**Not requested in this release:** microphone / audio recording, device address book contacts
-(contacts are typed manually), camera, photos/files, SMS read/send permissions (the offline
-fallback opens the system SMS composer), and advertising ID.
+**Not requested in this release:** device address book contacts (contacts are typed manually),
+photo-library/files access (camera capture is used only for plate OCR), SMS read/send
+permissions (the offline fallback opens the system SMS composer), and advertising ID.
 
 ---
 
@@ -91,6 +120,12 @@ Implemented in `mobile/src/components/LocationDisclosureModal.tsx`:
 6. The in-app **Privacy &amp; Data Safety** card and modal (`PrivacyDataSafetyModal.tsx`) expose
    the policy summary, a link to the hosted policy, and the **Delete My Stored Data** action
    (`DELETE /api/users/me/data`) with an explicit destructive confirmation.
+7. **Camera permission:** requested only when the user taps the plate-scan control in
+   `PlateScannerModal.tsx`; the modal explains OCR use and offers manual/sample entry.
+8. **Microphone permission:** requested only when the app first attempts to record an ambient
+   audio chunk during a Level-2/Level-3 risk state; the privacy card and modal explain encrypted
+   chunks, 7-day TTL, and deletion. The microphone is not used when risk is low or no trip is
+   active, and audio stops when the trip ends.
 
 **Play Console declaration:** complete the **Location permissions** declaration with the
 core-functionality justification above, attach a short screen recording of the disclosure flow,
@@ -116,17 +151,18 @@ and confirm background location is essential to the safety-monitoring feature.
 | **Contacts** | Yes (optional) | User-directed only | No | Optional | App functionality, Safety | Trusted contact name and phone number typed manually by the user. No device address-book access. Shared with the user's chosen contacts only when the user sends an SOS/alert or via the device SMS composer. |
 | **App activity → Other in-app actions** | Yes | No | No | Required for core trip safety | App functionality, Safety | Trip records, audit events (deviation, SOS, share, offline fallback), and fare-audit receipts. |
 | **Device or other IDs** | Yes (optional) | Service provider only | No | Optional | App functionality, Safety | Firebase Cloud Messaging push token, stored for notification delivery when notifications are enabled; deleted with the account/data. |
-| **Audio files / Voice recordings** | **No** (this release) | — | — | — | — | Not recorded or collected. If opt-in encrypted audio clips are introduced later, update this policy and the Data Safety form before release. |
-| Financial info, Health &amp; fitness, Messages, Photos &amp; videos, Files &amp; docs, Calendar, Web browsing, Crash logs, Diagnostics | **No** | — | — | — | — | No payment processing, health sensors, SMS reading, media access, or crash analytics SDK in this release. |
+| **Audio files / Voice recordings** | **Yes** (conditional) | No | No (encrypted chunks stored at rest up to 7 days) | Optional (microphone permission may be denied; audio blackbox disabled) | App functionality, Safety | 15-second ambient audio chunks recorded only during Level-2/Level-3 risk alerts on an active trip, encrypted at rest (`backend/evidence_vault/`), metadata + SHA-256 checksum stored, auto-purged after 7 days and deleted immediately on data deletion. Never shared via the public API or with contacts. |
+| **Photos &amp; videos** | **No** (camera image is processed ephemerally) | No | Yes (plate OCR only) | Optional (camera permission may be denied; manual entry works) | App functionality, Safety | Camera capture is used only to OCR a vehicle plate and bind the normalized registration number to the active trip. The image is not stored by the app or backend; no photo-library access. |
+| Financial info, Health &amp; fitness, Messages, Files &amp; docs, Calendar, Web browsing, Crash logs, Diagnostics | **No** | - | - | - | - | No payment processing, health sensors, SMS reading, file access, or crash analytics SDK in this release. |
 
 ### Security &amp; deletion practices
 
-| Play Console question | Answer for Phase 3 |
+| Play Console question | Answer for Phase 4 |
 | --- | --- |
 | Is all data encrypted in transit? | **Yes** — production API uses HTTPS (TLS) and live trip stream uses WSS (TLS). Local emulator HTTP development hosts are never for public release. |
 | Do you provide a way for users to request that their data be deleted? | **Yes** — in-app **Privacy &amp; Data Safety → Delete My Stored Data** and `DELETE /api/users/me/data`. |
 | Data deletion request URL (if requested by Play Console) | `https://ruksana-ux.github.io/Wayora-AI/privacy.html` (contains deletion instructions) or `https://github.com/ruksana-ux/Wayora-AI/issues` for manual requests. |
-| Is data encrypted at rest? | Application-level secrets and passwords are hashed (`scrypt`); rely on the managed PostgreSQL/SQLite host's disk encryption for stored records. State honestly what the deployed host provides. |
+| Is data encrypted at rest? | **Yes for ambient audio evidence:** chunks are encrypted with `cryptography.Fernet` (or authenticated HMAC-SHA256 stream fallback) before storage in `backend/evidence_vault/`; metadata stores a SHA-256 checksum. Passwords are salted `scrypt` hashes. Other stored records rely on the managed PostgreSQL/SQLite host's disk encryption; state honestly what the deployed host provides. |
 | Independent security review? | No (unless one is commissioned before release). |
 | Families / Designed for Families? | No — intended for adult passengers, not children. |
 | Ads / Advertising ID? | No ads and no advertising ID. |
@@ -140,7 +176,8 @@ and confirm background location is essential to the safety-monitoring feature.
 | Stored trips, route geometry, audit events, trusted contacts, share links, push tokens | Up to **90 days** in pilot deployments, then deleted; or immediately on request. |
 | Live-share links | Expire at the chosen duration; revocable at any time. |
 | On-device AsyncStorage settings | Until cleared by the user, data deletion, or app uninstall. |
-| Audio clips | Not collected in this release. |
+| Encrypted ambient audio chunks | Recorded only during Level-2/Level-3 risk alerts; encrypted at rest; **7-day TTL** with automatic purge at startup, on trip completion, or via `POST /api/evidence/purge-expired`, plus immediate deletion on request. |
+| Vehicle plate OCR | Image processed ephemerally for OCR and not stored; normalized plate + binding audit event stored with the trip (up to 90 days or deletion on request). |
 | Backups | Expire under the same documented retention window. |
 
 ---
@@ -149,9 +186,11 @@ and confirm background location is essential to the safety-monitoring feature.
 
 ### Automated gates (must pass before tagging a build)
 
-- [ ] Backend tests: `cd backend && .\.venv\Scripts\python.exe -m pytest -q` → **46 passed**
-      (includes `backend/tests/test_fare_audit.py` for tariff/overcharge math, traffic vs.
-      commercial detour classification, `GET /api/safe-havens`, and `DELETE /api/users/me/data`).
+- [ ] Backend tests: `cd backend && .\.venv\Scripts\python.exe -m pytest -q` → **52 passed**
+      (includes `backend/tests/test_evidence_ocr.py` for Indian plate normalization, OCR endpoint
+      text/image/base64 uploads and trip binding, encrypted audio chunk upload + SHA-256
+      verification, 7-day TTL purge at startup/completion/endpoint, data deletion cleanup, and
+      `.gitignore` vault exclusion).
 - [ ] Frontend production build: `cd frontend && npm run build` → passes.
 - [ ] Mobile TypeScript: `cd mobile && npx tsc --noEmit` → passes with `strict: true`.
 - [ ] CI workflow `.github/workflows/ci.yml` is green on the release commit.
@@ -200,12 +239,28 @@ and confirm background location is essential to the safety-monitoring feature.
       `Potential Overcharge: +₹X`; **Refresh Audit** updates; **Export Dispute Receipt** opens the
       full receipt with SHA-256 and HMAC-SHA256 integrity values; **Share / Export Receipt**
       opens the native share sheet.
+- [ ] **Vehicle plate OCR:** tapping **Scan Vehicle Plate** requests camera permission lazily,
+      snaps a plate, calls `POST /api/ocr/plate`, and displays the normalized plate (for example
+      `KA-06-AB-1234` or `24-BH-1234-AA`); the badge reads `Vehicle Bound: <plate>` and
+      `GET /api/trips/{trip_id}` returns the bound `vehicle_plate`. Manual/sample entry works on
+      an emulator or when camera permission is denied; invalid text shows `valid: false` without
+      overwriting an existing binding. Scanning before trip start carries the plate into the next
+      started trip automatically.
+- [ ] **Encrypted ambient audio blackbox:** during a simulated Level-2/Level-3 risk on an active
+      trip, microphone permission is requested and the badge switches to
+      `Audio Blackbox: Recording 15s Chunk`; encrypted chunk uploads appear with incrementing
+      sequence numbers and SHA-256 checksums; files in `backend/evidence_vault/` are unreadable
+      ciphertext; recording stops cleanly and the badge returns to standby when risk resolves or
+      the trip ends. Confirm chunks disappear after TTL expiry via
+      `POST /api/evidence/purge-expired` or startup/completion purge.
 - [ ] **Privacy &amp; Data Safety:** card and modal open from the home screen; content covers GPS
-      breadcrumbs, trusted contacts, future encrypted audio clips, HTTPS/WSS, retention limits,
-      and deletion; **Open Online Privacy Policy** opens the hosted `docs/privacy.html`.
+      breadcrumbs, trusted contacts, plate OCR, encrypted ambient audio chunks, 7-day TTL,
+      HTTPS/WSS and at-rest encryption, and deletion; **Open Online Privacy Policy** opens the
+      hosted `docs/privacy.html`.
 - [ ] **Permanent deletion:** **Delete My Stored Data** shows a destructive confirmation, calls
-      `DELETE /api/users/me/data`, and displays the deletion summary. Verify `/api/auth/me` returns
-      `401` for the deleted account token and trips/share links are gone.
+      `DELETE /api/users/me/data`, and displays the deletion summary including encrypted audio
+      chunks. Verify `/api/auth/me` returns `401` for the deleted account token, trips/share links
+      are gone, and audio chunk metadata/vault files are deleted.
 - [ ] **Push notifications:** with Firebase configured, verify high-priority `wayora_sos_alerts`
       delivery for foreground/background/terminated states; without credentials, confirm the app
       reports registration/dry-run status honestly and never claims delivery.
@@ -217,8 +272,10 @@ and confirm background location is essential to the safety-monitoring feature.
 ### Build &amp; submission
 
 - [ ] Set production `EXPO_PUBLIC_API_URL` to the HTTPS Render backend (never a local HTTP host).
-- [ ] Confirm backend production uses HTTPS/WSS, a strong `JWT_SECRET`, and the production
-      database URL.
+- [ ] Confirm backend production uses HTTPS/WSS, a strong `JWT_SECRET`, a strong
+      `WAYORA_EVIDENCE_KEY` (do not leave unset in production; otherwise an ephemeral dev key is
+      generated per process), durable `backend/evidence_vault/` storage excluded from git, and the
+      production database URL.
 - [ ] Build a release Android App Bundle (`.aab`) with your EAS/local build pipeline, upload to
       the Play Console internal testing track, and re-run the physical-device QA checklist on the
       signed release artifact.
@@ -241,6 +298,15 @@ and confirm background location is essential to the safety-monitoring feature.
 - **Push/SMS delivery honesty:** pushes are verified dry-run/log-only without Firebase
   credentials. `SMS.sendSMSAsync()` hands the message to the device messaging app; delivery is
   not verified by Wayora AI.
-- **Audio:** not recorded in this release. Any future audio evidence feature must be opt-in,
-  encrypted, short-retention, deletable, and reflected here and in `docs/privacy.html` before
-  release.
+- **Audio evidence blackbox:** ambient audio is recorded (15-second encrypted chunks) only while
+  an active trip is in Level-2/Level-3 risk, requires microphone permission, is encrypted at rest
+  with a 7-day TTL, and is deleted on trip/data deletion. It is not a continuous recording of the
+  trip and is not shared with contacts or returned by the public API in this release. Chunk
+  uploads can fail while offline; the app reports errors in the blackbox card.
+- **Plate OCR accuracy &amp; ephemerality:** OCR on real-world photos can misread characters or
+  fail in poor lighting; the deterministic normalizer repairs common OCR confusions and reports
+  candidates, and manual/sample entry is provided. The camera image is processed only for OCR and
+  is not stored by the app or backend; only the normalized plate and binding event are persisted.
+- **OCR runtime dependencies:** `pytesseract` + Pillow require a system Tesseract binary for live
+  image OCR; without it the backend falls back to deterministic readable-byte/text heuristics and
+  reports `fallback_used: true`.

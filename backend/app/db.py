@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from typing import Optional
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-from sqlalchemy import String, Float, Boolean, DateTime, Text
+from sqlalchemy import String, Float, Boolean, DateTime, Text, Integer, inspect, text
 from .config import settings
 
 def _normalize_database_url(url: str) -> str:
@@ -57,7 +57,22 @@ class Trip(Base):
     route_distance_m: Mapped[float] = mapped_column(Float, default=0)
     route_duration_s: Mapped[float] = mapped_column(Float, default=0)
     solo_mode: Mapped[bool] = mapped_column(Boolean, default=False)
+    vehicle_plate: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class AudioEvidenceChunk(Base):
+    __tablename__ = "audio_evidence_chunks"
+    chunk_id: Mapped[str] = mapped_column(String(48), primary_key=True)
+    trip_id: Mapped[str] = mapped_column(String(36), index=True)
+    sequence_num: Mapped[int] = mapped_column(Integer)
+    sha256_checksum: Mapped[str] = mapped_column(String(64))
+    content_type: Mapped[str] = mapped_column(String(80), default="audio/m4a")
+    byte_size: Mapped[int] = mapped_column(Integer, default=0)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=15000)
+    encryption: Mapped[str] = mapped_column(String(32), default="fernet")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
 class TrustedContact(Base):
@@ -107,9 +122,18 @@ class DeviceToken(Base):
     )
 
 
+def _ensure_schema_columns(sync_conn):
+    inspector = inspect(sync_conn)
+    if "trips" in inspector.get_table_names():
+        columns = {col["name"] for col in inspector.get_columns("trips")}
+        if "vehicle_plate" not in columns:
+            sync_conn.execute(text("ALTER TABLE trips ADD COLUMN vehicle_plate VARCHAR(32)"))
+
+
 async def init_db():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(_ensure_schema_columns)
 
 
 async def get_db():

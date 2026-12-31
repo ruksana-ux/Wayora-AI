@@ -25,7 +25,9 @@
         "ACCESS_BACKGROUND_LOCATION",
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_LOCATION",
-        "POST_NOTIFICATIONS"
+        "POST_NOTIFICATIONS",
+        "CAMERA",
+        "RECORD_AUDIO"
       ],
       "predictiveBackGestureEnabled": false
     },
@@ -47,6 +49,21 @@
         {
           "defaultChannel": "wayora_sos_alerts",
           "color": "#F97316"
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Wayora AI to scan the vehicle registration plate before boarding so this trip is bound to the correct vehicle.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": false
+        }
+      ],
+      [
+        "expo-av",
+        {
+          "microphonePermission": "Allow Wayora AI to record encrypted 15-second ambient audio chunks only while a Level-2 or Level-3 risk alert is active. Chunks expire automatically after 7 days."
         }
       ]
     ]

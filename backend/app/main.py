@@ -1,8 +1,8 @@
-import json, time, uuid, logging
+import base64, binascii, json, time, uuid, logging
 from collections import deque
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Depends
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import delete, select
@@ -25,6 +25,18 @@ from .schemas import (
     DeviceRegisterRequest,
     DeviceRegisterResponse,
     FallbackEventSync,
+    VehiclePlateBindRequest,
+)
+from .ocr import normalize_plate, recognize_plate
+from .evidence import (
+    EVIDENCE_TTL_DAYS,
+    DEFAULT_CHUNK_DURATION_MS,
+    MAX_CHUNK_BYTES,
+    delete_chunks_for_trips,
+    purge_expired_chunks,
+    serialize_chunk,
+    store_audio_chunk,
+    unlink_evidence_paths,
 )
 from .routing import get_route, generate_simulation_points
 from .geo import distance_to_route_m, haversine_m
@@ -48,6 +60,16 @@ logging.basicConfig(level=logging.INFO)
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await init_db()
+    try:
+        async with SessionLocal() as session:
+            purged = await purge_expired_chunks(session)
+            if purged["deleted_chunks"]:
+                audit_logger.info(
+                    "event=evidence_startup_purge deleted_chunks=%s",
+                    purged["deleted_chunks"],
+                )
+    except Exception:
+        audit_logger.exception("Evidence startup purge failed")
     yield
 
 app = FastAPI(title="Wayora AI API", version="0.1.0",
@@ -238,8 +260,184 @@ async def get_trip(trip_id: str, db: AsyncSession = Depends(get_db), current_use
         "route_distance_m": trip.route_distance_m,
         "route_duration_s": trip.route_duration_s,
         "route_geometry": json.loads(trip.route_json),
+        "vehicle_plate": trip.vehicle_plate,
         "message": "Trip loaded.",
     }
+
+def _decode_base64_bytes(value: str) -> bytes:
+    raw = value.strip()
+    if raw.startswith("data:") and "," in raw:
+        raw = raw.split(",", 1)[1]
+    raw = "".join(raw.split())
+    if not raw:
+        raise ValueError("Empty base64 payload")
+    padding = "=" * (-len(raw) % 4)
+    try:
+        data = base64.b64decode(raw + padding, validate=False)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("Invalid base64 payload") from exc
+    if not data:
+        raise ValueError("Empty base64 payload")
+    return data
+
+
+async def _parse_ocr_request(request: Request) -> tuple[bytes | None, str | None, str | None]:
+    content_type = (request.headers.get("content-type") or "").lower()
+    trip_id = request.query_params.get("trip_id")
+    image_bytes: bytes | None = None
+    text: str | None = None
+    if "multipart/form-data" in content_type or "application/x-www-form-urlencoded" in content_type:
+        try:
+            form = await request.form()
+        except Exception as exc:
+            raise HTTPException(422, f"Invalid form payload: {exc}")
+        raw_trip = form.get("trip_id")
+        if isinstance(raw_trip, str) and raw_trip.strip():
+            trip_id = raw_trip.strip()
+        raw_text = form.get("text") or form.get("raw_text") or form.get("plate_text")
+        if isinstance(raw_text, str) and raw_text.strip():
+            text = raw_text.strip()
+        for field_name in ("file", "image", "plate_image", "photo"):
+            val = form.get(field_name)
+            if hasattr(val, "read"):
+                data = await val.read()
+                if data:
+                    image_bytes = data
+                    break
+            elif isinstance(val, str) and val.strip() and field_name != "file":
+                image_bytes = _decode_base64_bytes(val)
+                break
+        if image_bytes is None:
+            for key in ("image_base64", "base64", "image_data"):
+                val = form.get(key)
+                if isinstance(val, str) and val.strip():
+                    image_bytes = _decode_base64_bytes(val)
+                    break
+    else:
+        raw = await request.body()
+        stripped = raw.strip()
+        if "application/json" in content_type or (not content_type and stripped.startswith(b"{")):
+            if stripped:
+                try:
+                    payload = json.loads(raw)
+                except Exception:
+                    raise HTTPException(422, "Invalid JSON payload")
+                if not isinstance(payload, dict):
+                    raise HTTPException(422, "JSON payload must be an object")
+                raw_trip = payload.get("trip_id")
+                if raw_trip is not None and str(raw_trip).strip():
+                    trip_id = str(raw_trip).strip()
+                raw_text = payload.get("text") or payload.get("raw_text") or payload.get("plate_text")
+                if isinstance(raw_text, str) and raw_text.strip():
+                    text = raw_text.strip()
+                for key in ("image_base64", "base64", "image_data", "image"):
+                    val = payload.get(key)
+                    if isinstance(val, str) and val.strip():
+                        image_bytes = _decode_base64_bytes(val)
+                        break
+        elif "text/plain" in content_type:
+            text = raw.decode("utf-8", errors="ignore").strip() or None
+        elif raw:
+            image_bytes = raw
+    if trip_id is not None:
+        trip_id = str(trip_id).strip() or None
+    return image_bytes, text, trip_id
+
+
+@app.post("/api/ocr/plate")
+async def ocr_plate(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(get_optional_user),
+):
+    try:
+        image_bytes, text, trip_id = await _parse_ocr_request(request)
+        if not image_bytes and not text:
+            raise HTTPException(422, "Provide a plate image upload, base64 image, or text payload.")
+        trip = None
+        if trip_id:
+            trip = await db.get(Trip, trip_id)
+            if not trip:
+                raise HTTPException(404, "Trip not found")
+            assert_owner(trip.owner_id, current_user)
+        result = recognize_plate(image_bytes=image_bytes, text=text)
+        result["trip_binding"] = None
+        if result.get("valid") and trip is not None:
+            if trip.status != "active":
+                raise HTTPException(409, "Vehicle plate can only be bound to an active trip")
+            plate = result["normalized_plate"]
+            trip.vehicle_plate = plate
+            db.add(
+                AuditEvent(
+                    trip_id=trip.id,
+                    event_type="vehicle_plate_bound",
+                    detail=json.dumps(
+                        {
+                            "vehicle_plate": plate,
+                            "format": result.get("format"),
+                            "state_code": result.get("state_code"),
+                            "engine": result.get("engine"),
+                        }
+                    ),
+                )
+            )
+            await db.commit()
+            result["trip_binding"] = {
+                "bound": True,
+                "trip_id": trip.id,
+                "vehicle_plate": plate,
+                "bound_at": datetime.now(timezone.utc).isoformat(),
+            }
+        return result
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+
+
+@app.post("/api/trips/{trip_id}/vehicle-plate")
+async def bind_vehicle_plate(
+    trip_id: str,
+    body: VehiclePlateBindRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(get_optional_user),
+):
+    trip = await db.get(Trip, trip_id)
+    if not trip:
+        raise HTTPException(404, "Trip not found")
+    assert_owner(trip.owner_id, current_user)
+    if trip.status != "active":
+        raise HTTPException(409, "Vehicle plate can only be bound to an active trip")
+    details = normalize_plate(body.plate)
+    if not details:
+        raise HTTPException(422, "Invalid Indian vehicle registration number")
+    plate = details["normalized_plate"]
+    trip.vehicle_plate = plate
+    db.add(
+        AuditEvent(
+            trip_id=trip_id,
+            event_type="vehicle_plate_bound",
+            detail=json.dumps(
+                {
+                    "vehicle_plate": plate,
+                    "format": details.get("format"),
+                    "state_code": details.get("state_code"),
+                    "engine": "manual_bind",
+                }
+            ),
+        )
+    )
+    await db.commit()
+    return {
+        "bound": True,
+        "trip_id": trip_id,
+        "vehicle_plate": plate,
+        "normalized_plate": plate,
+        "plate": plate,
+        "format": details["format"],
+        "state_code": details["state_code"],
+        "state_name": details["state_name"],
+        "message": "Vehicle plate bound to active trip.",
+    }
+
 
 @app.get("/api/trips/{trip_id}/fare-audit")
 async def get_trip_fare_audit(
@@ -354,10 +552,184 @@ async def complete_trip(trip_id: str, db: AsyncSession = Depends(get_db), curren
     trip_distance_m.pop(trip_id, None)
     last_push_state.pop(trip_id, None)
     trip_telemetry_history.pop(trip_id, None)
+    try:
+        purged = await purge_expired_chunks(db)
+        if purged["deleted_chunks"]:
+            audit_logger.info(
+                "event=evidence_trip_completion_purge trip_id=%s deleted_chunks=%s",
+                trip_id,
+                purged["deleted_chunks"],
+            )
+    except Exception:
+        audit_logger.exception("Evidence completion purge failed for trip %s", trip_id)
     metrics.record_trip_completed(trip_id)
     payload = {"type": "trip_completed", "trip_id": trip_id, "status": "completed"}
     await broadcast(trip_id, payload)
     return payload
+
+def _parse_optional_int(value, field_name: str) -> int | None:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if isinstance(value, bool):
+        raise HTTPException(422, f"{field_name} must be an integer")
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise HTTPException(422, f"{field_name} must be an integer")
+
+
+async def _parse_audio_chunk_request(
+    request: Request,
+) -> tuple[bytes | None, int | None, int, str]:
+    content_type = (request.headers.get("content-type") or "").lower()
+    chunk_type = "audio/m4a"
+    sequence_raw = None
+    duration_raw = None
+    explicit_type = None
+    audio_bytes: bytes | None = None
+
+    if "multipart/form-data" in content_type or "application/x-www-form-urlencoded" in content_type:
+        try:
+            form = await request.form()
+        except Exception as exc:
+            raise HTTPException(422, f"Invalid form payload: {exc}")
+        for field_name in ("file", "audio", "chunk", "audio_chunk"):
+            val = form.get(field_name)
+            if hasattr(val, "read"):
+                audio_bytes = await val.read()
+                uploaded_type = getattr(val, "content_type", None)
+                if isinstance(uploaded_type, str) and uploaded_type.strip():
+                    chunk_type = uploaded_type.split(";")[0].strip()
+                break
+            if isinstance(val, str) and val.strip() and field_name != "file":
+                audio_bytes = _decode_base64_bytes(val)
+                break
+        if audio_bytes is None:
+            for key in ("audio_base64", "base64", "audio_data", "data"):
+                val = form.get(key)
+                if isinstance(val, str) and val.strip():
+                    audio_bytes = _decode_base64_bytes(val)
+                    break
+        sequence_raw = form.get("sequence_num")
+        duration_raw = form.get("duration_ms")
+        explicit_type = form.get("content_type")
+    else:
+        raw = await request.body()
+        if "application/json" in content_type or (
+            not content_type and raw.lstrip().startswith(b"{")
+        ):
+            try:
+                payload = json.loads(raw) if raw.strip() else {}
+            except Exception:
+                raise HTTPException(422, "Invalid JSON payload")
+            if not isinstance(payload, dict):
+                raise HTTPException(422, "JSON payload must be an object")
+            for key in ("audio_base64", "audio", "base64", "audio_data", "data"):
+                val = payload.get(key)
+                if isinstance(val, str) and val.strip():
+                    audio_bytes = _decode_base64_bytes(val)
+                    break
+            sequence_raw = payload.get("sequence_num")
+            duration_raw = payload.get("duration_ms")
+            explicit_type = payload.get("content_type")
+        else:
+            audio_bytes = raw
+            if "audio/" in content_type or "application/octet-stream" in content_type:
+                chunk_type = content_type.split(";")[0].strip() or chunk_type
+            sequence_raw = request.query_params.get("sequence_num")
+            duration_raw = request.query_params.get("duration_ms")
+            explicit_type = request.query_params.get("content_type")
+
+    sequence_num = _parse_optional_int(sequence_raw, "sequence_num")
+    if sequence_num is not None and sequence_num < 1:
+        raise HTTPException(422, "sequence_num must be >= 1")
+    duration_ms = _parse_optional_int(duration_raw, "duration_ms")
+    if duration_ms is None:
+        duration_ms = DEFAULT_CHUNK_DURATION_MS
+    if duration_ms < 1 or duration_ms > 120000:
+        raise HTTPException(422, "duration_ms must be between 1 and 120000")
+    if isinstance(explicit_type, str) and explicit_type.strip():
+        chunk_type = explicit_type.split(";")[0].strip()
+    if not chunk_type:
+        chunk_type = "audio/m4a"
+    return audio_bytes, sequence_num, duration_ms, chunk_type[:80]
+
+
+@app.post("/api/trips/{trip_id}/audio-chunks")
+async def upload_audio_chunk(
+    trip_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(get_optional_user),
+):
+    trip = await db.get(Trip, trip_id)
+    if not trip:
+        raise HTTPException(404, "Trip not found")
+    assert_owner(trip.owner_id, current_user)
+    if trip.status != "active":
+        raise HTTPException(409, "Audio evidence chunks can only be attached to an active trip")
+    try:
+        audio_bytes, sequence_num, duration_ms, chunk_type = await _parse_audio_chunk_request(request)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    if not audio_bytes:
+        raise HTTPException(422, "Provide an audio chunk upload or audio_base64 payload.")
+    if len(audio_bytes) > MAX_CHUNK_BYTES:
+        raise HTTPException(413, "Audio chunk exceeds the 25 MB maximum size")
+    try:
+        chunk = await store_audio_chunk(
+            db,
+            trip_id=trip.id,
+            audio_bytes=audio_bytes,
+            sequence_num=sequence_num,
+            duration_ms=duration_ms,
+            content_type=chunk_type,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc))
+    serialized = serialize_chunk(chunk)
+    db.add(
+        AuditEvent(
+            trip_id=trip_id,
+            event_type="audio_chunk_stored",
+            detail=json.dumps(
+                {
+                    "chunk_id": chunk.chunk_id,
+                    "sequence_num": chunk.sequence_num,
+                    "sha256_checksum": chunk.sha256_checksum,
+                    "expires_at": serialized["expires_at"],
+                }
+            ),
+        )
+    )
+    await db.commit()
+    serialized["message"] = (
+        f"Encrypted {max(1, round(duration_ms / 1000))}-second ambient audio chunk stored "
+        f"with {EVIDENCE_TTL_DAYS}-day TTL."
+    )
+    return serialized
+
+
+@app.post("/api/evidence/purge-expired")
+async def purge_expired_evidence(
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(get_optional_user),
+):
+    result = await purge_expired_chunks(db)
+    audit_logger.info(
+        "event=evidence_manual_purge deleted_chunks=%s deleted_files=%s",
+        result["deleted_chunks"],
+        result["deleted_files"],
+    )
+    return {
+        "purged": True,
+        **result,
+        "message": (
+            f"Expired encrypted audio chunks past their {EVIDENCE_TTL_DAYS}-day TTL "
+            "were permanently deleted."
+        ),
+    }
+
 
 @app.get("/api/trips/{trip_id}/events")
 async def list_trip_events(trip_id: str, db: AsyncSession = Depends(get_db)):
@@ -601,11 +973,14 @@ async def _delete_user_data_scope(db: AsyncSession, owner_id: str | None) -> dic
     trip_ids = list((await db.execute(select(Trip.id).where(trip_scope))).scalars().all())
     deleted_shares = 0
     deleted_audit_events = 0
+    deleted_audio_chunks = 0
+    evidence_paths = []
     if trip_ids:
         share_result = await db.execute(delete(TripShare).where(TripShare.trip_id.in_(trip_ids)))
         audit_result = await db.execute(delete(AuditEvent).where(AuditEvent.trip_id.in_(trip_ids)))
         deleted_shares = max(0, share_result.rowcount or 0)
         deleted_audit_events = max(0, audit_result.rowcount or 0)
+        deleted_audio_chunks, evidence_paths = await delete_chunks_for_trips(db, trip_ids)
 
     trips_result = await db.execute(delete(Trip).where(trip_scope))
     contacts_result = await db.execute(delete(TrustedContact).where(contact_scope))
@@ -615,6 +990,8 @@ async def _delete_user_data_scope(db: AsyncSession, owner_id: str | None) -> dic
         user_result = await db.execute(delete(User).where(User.id == owner_id))
         deleted_user_account = max(0, user_result.rowcount or 0)
     await db.commit()
+    if evidence_paths:
+        unlink_evidence_paths(evidence_paths)
 
     # Clear live in-memory caches so deleted trips cannot resurface via share/WS paths.
     for tid in trip_ids:
@@ -631,6 +1008,7 @@ async def _delete_user_data_scope(db: AsyncSession, owner_id: str | None) -> dic
         "trip_shares": deleted_shares,
         "audit_events": deleted_audit_events,
         "device_tokens": max(0, devices_result.rowcount or 0),
+        "audio_chunks": deleted_audio_chunks,
         "user_account": deleted_user_account,
     }
 
@@ -667,8 +1045,8 @@ async def delete_my_data(
         "retention_note": "In-memory live trip caches for deleted trips were cleared. Backup copies, if any, expire under the documented retention window.",
         "message": (
             "All stored Wayora AI data for this scope was permanently deleted, including GPS trip "
-            "records, trusted contacts, shared-trip links, audit events, push device tokens and the "
-            "account (when authenticated)."
+            "records, trusted contacts, shared-trip links, audit events, encrypted audio evidence "
+            "chunks, push device tokens and the account (when authenticated)."
         ),
     }
 

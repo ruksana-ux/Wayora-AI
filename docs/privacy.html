@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#06141D" />
   <meta
     name="description"
-    content="Wayora AI Privacy Policy and Google Play Data Safety disclosure: GPS breadcrumbs, trusted contacts, future encrypted audio clips, HTTPS/WSS encryption, retention limits, and permanent data deletion via DELETE /api/users/me/data."
+    content="Wayora AI Privacy Policy and Google Play Data Safety disclosure: GPS breadcrumbs, trusted contacts, vehicle plate OCR, encrypted ambient audio blackbox chunks with 7-day TTL, HTTPS/WSS and at-rest encryption, retention limits, and permanent data deletion via DELETE /api/users/me/data."
   />
   <title>Privacy Policy &amp; Data Safety — Wayora AI</title>
   <style>
@@ -585,9 +585,10 @@
       </div>
 
       <div class="callout">
-        Your GPS breadcrumbs, trusted contact numbers, and live safety updates are encrypted in
-        transit (HTTPS/WSS), kept only for a limited retention window, and permanently deleted when
-        you request deletion.
+        Your GPS breadcrumbs, trusted contact numbers, live safety updates, and encrypted ambient
+        audio evidence chunks are encrypted in transit (HTTPS/WSS), kept only for a limited
+        retention window, and permanently deleted when you request deletion. Audio chunks expire
+        automatically after 7 days.
       </div>
     </div>
   </header>
@@ -600,7 +601,7 @@
         <li><a href="#collect">Data we collect</a></li>
         <li><a href="#location">Location &amp; GPS breadcrumbs</a></li>
         <li><a href="#contacts">Trusted contacts &amp; emergency SMS</a></li>
-        <li><a href="#audio">Future encrypted audio clips</a></li>
+        <li><a href="#audio">Vehicle plate OCR &amp; encrypted audio blackbox</a></li>
         <li><a href="#encryption">Encryption &amp; security</a></li>
         <li><a href="#retention">Retention limits</a></li>
         <li><a href="#deletion">Permanent deletion</a></li>
@@ -634,7 +635,7 @@
           <li>HTTPS + WSS in production</li>
           <li>Limited retention</li>
           <li>Permanent deletion on request</li>
-          <li>No audio recording in this release</li>
+          <li>Audio recorded only during Level-2/3 risk alerts, encrypted at rest, 7-day TTL</li>
         </ul>
         <div class="note">
           <strong>Emergency notice:</strong> Wayora AI is not an emergency dispatch service. Safe
@@ -694,16 +695,23 @@
                 <td>Stored in the app's local AsyncStorage until you clear them or uninstall.</td>
               </tr>
               <tr>
-                <th scope="row">Audio clips</th>
-                <td>Not collected in this release</td>
-                <td>See <a href="#audio">Future encrypted audio clips</a>.</td>
+                <th scope="row">Vehicle plate OCR</th>
+                <td>Vehicle registration plate photo (processed for OCR, not stored), normalized registration number, binding audit event</td>
+                <td>When you scan a plate before boarding or during an active trip; the normalized plate is bound to the active trip.</td>
+              </tr>
+              <tr>
+                <th scope="row">Encrypted ambient audio chunks</th>
+                <td>15-second ambient audio chunks, SHA-256 checksum, chunk metadata (trip ID, sequence number, timestamps)</td>
+                <td>Only while a Level-2 or Level-3 risk alert is active on an active trip; encrypted at rest in <code>backend/evidence_vault/</code> and auto-purged after 7 days.</td>
               </tr>
             </tbody>
           </table>
         </div>
         <p>
-          We do not request access to your device's address book, photos, files, or microphone in
-          this release. Contacts for emergency SMS are typed by you.
+          We do not request access to your device's address book, photos, files, or SMS inbox.
+          Contacts for emergency SMS are typed by you. Camera access is used only to scan a vehicle
+          plate, and microphone access is used only for the encrypted ambient audio blackbox during
+          Level-2/Level-3 risk alerts.
         </p>
       </section>
 
@@ -787,21 +795,32 @@
       </section>
 
       <section class="card" id="audio">
-        <h2><span class="num">05</span>Future encrypted audio clips</h2>
+        <h2><span class="num">05</span>Vehicle plate OCR &amp; encrypted ambient audio blackbox</h2>
+        <h3>Vehicle plate scanning</h3>
         <p>
-          <strong>Wayora AI does not record audio in this release</strong> and does not request
-          microphone permission.
+          When you tap <strong>Scan Vehicle Plate</strong>, the app requests camera permission and
+          sends the captured image to <code>POST /api/ocr/plate</code> solely to read and normalize
+          an Indian vehicle registration number (standard or Bharat-series). The image is processed
+          for OCR and is not stored by the app or backend. The normalized registration number is
+          bound to the active trip (<code>vehicle_plate</code>) and recorded as a
+          <code>vehicle_plate_bound</code> audit event. Manual or sample-plate entry is available
+          when camera access is unavailable or denied.
         </p>
+        <h3>Encrypted ambient audio blackbox</h3>
         <p>
-          If encrypted audio evidence clips are introduced in a future version, they will follow
-          these commitments:
+          Wayora AI records ambient audio only while an active trip is in a
+          <strong>Level-2 (medium)</strong> or <strong>Level-3 (high)</strong> risk state. The app
+          records short <strong>15-second chunks</strong> and uploads each chunk to
+          <code>POST /api/trips/{trip_id}/audio-chunks</code> while the risk remains active; it
+          stops cleanly when the risk resolves or the trip ends. Microphone permission is required
+          and can be denied or revoked in system settings.
         </p>
         <ul>
-          <li><strong>Opt-in only:</strong> recording will never start silently; you will explicitly enable it.</li>
-          <li><strong>Encrypted:</strong> clips will be encrypted in transit (HTTPS/WSS) and at rest.</li>
-          <li><strong>Short retention:</strong> clips will have a defined retention limit and be deleted when it expires.</li>
-          <li><strong>Deletable:</strong> clips will be included in <code>DELETE /api/users/me/data</code> and the in-app deletion action.</li>
-          <li><strong>Policy update:</strong> this policy and the in-app Privacy &amp; Data Safety screen will be updated before any audio collection begins.</li>
+          <li><strong>Encrypted at rest:</strong> chunks are encrypted on the backend with symmetric cryptography (<code>cryptography.Fernet</code> when installed, otherwise an authenticated HMAC-SHA256 stream cipher using the <code>WAYORA_EVIDENCE_KEY</code> secret; an ephemeral development key is generated if unset) and stored in <code>backend/evidence_vault/</code>, which is excluded from git.</li>
+          <li><strong>Integrity:</strong> each chunk stores a SHA-256 checksum of the plaintext audio alongside <code>chunk_id</code>, <code>trip_id</code>, <code>sequence_num</code>, <code>created_at</code>, and <code>expires_at</code>.</li>
+          <li><strong>7-day TTL:</strong> chunks expire 7 days after creation and are permanently purged at application startup, on trip completion, via <code>POST /api/evidence/purge-expired</code>, and whenever you delete your data.</li>
+          <li><strong>Deletable:</strong> <code>DELETE /api/users/me/data</code> permanently deletes your audio chunk metadata rows and encrypted vault files as well as your trips and account data.</li>
+          <li><strong>Not shared:</strong> raw audio chunks are never returned by the public API or shared with trusted contacts in this release.</li>
         </ul>
       </section>
 
@@ -824,7 +843,14 @@
           </li>
           <li>
             <strong>Integrity:</strong> fare-audit receipts carry a SHA-256 canonical payload digest
-            and an HMAC-SHA256 signature so tampering is detectable.
+            and an HMAC-SHA256 signature so tampering is detectable. Ambient audio chunks are stored
+            encrypted with a SHA-256 plaintext checksum and authenticated encryption/MAC.
+          </li>
+          <li>
+            <strong>At rest (audio evidence):</strong> ambient audio chunks are encrypted before
+            being written to <code>backend/evidence_vault/</code> using <code>cryptography.Fernet</code>
+            or an authenticated HMAC-SHA256 stream cipher fallback. The vault is gitignored and
+            never served statically.
           </li>
           <li>
             <strong>Access scope:</strong> deleting data always uses the identity derived from your
@@ -875,9 +901,9 @@
                 <td>Clear settings, data deletion, or uninstall</td>
               </tr>
               <tr>
-                <th scope="row">Audio evidence clips</th>
-                <td>Not collected in this release</td>
-                <td>Not applicable until an opt-in feature is launched</td>
+                <th scope="row">Encrypted ambient audio chunks</th>
+                <td><strong>7 days</strong> from chunk creation, then automatically purged (startup, trip completion, or <code>POST /api/evidence/purge-expired</code>)</td>
+                <td>TTL expiry, trip completion purge, or immediate permanent deletion via <code>DELETE /api/users/me/data</code></td>
               </tr>
               <tr>
                 <th scope="row">Backup copies</th>
@@ -903,8 +929,9 @@
         <ul>
           <li>
             <strong>Authenticated request:</strong> deletes that account's trips, GPS route records,
-            trusted contacts, shared-trip links, audit events, push device tokens, and the user
-            account row itself. The bearer token stops working immediately afterward.
+            trusted contacts, shared-trip links, audit events, encrypted ambient audio chunks and
+            their vault files, push device tokens, and the user account row itself. The bearer token
+            stops working immediately afterward.
           </li>
           <li>
             <strong>Anonymous request:</strong> deletes only anonymous records (those not owned by
@@ -974,7 +1001,8 @@
         <h2><span class="num">10</span>Your choices &amp; rights</h2>
         <ul>
           <li><strong>Consent is explicit and revocable:</strong> you decide whether to accept the location disclosure. Choosing <strong>Not Now</strong> never requests background location.</li>
-          <li><strong>Stop anytime:</strong> end an active trip to stop background monitoring and clear the in-memory telemetry buffer.</li>
+          <li><strong>Stop anytime:</strong> end an active trip to stop background monitoring, stop the ambient audio blackbox, and clear the in-memory telemetry buffer.</li>
+          <li><strong>Camera &amp; microphone permissions:</strong> grant or revoke camera and microphone access in Android system settings; manual plate entry and all non-audio features remain available if denied.</li>
           <li><strong>Manage contacts &amp; shares:</strong> delete trusted contacts, revoke live-share links, and mark destinations as ended at any time.</li>
           <li><strong>Delete your data:</strong> call <code>DELETE /api/users/me/data</code> or use the in-app deletion action; deletion is permanent.</li>
           <li><strong>Access &amp; correction:</strong> signed-in users can retrieve their profile at <code>GET /api/auth/me</code> and update emergency settings in the app.</li>
@@ -1001,8 +1029,8 @@
       <section class="card" id="changes">
         <h2><span class="num">12</span>Changes to this policy</h2>
         <p>
-          We may update this policy as features evolve — for example, if opt-in encrypted audio
-          clips are introduced. When we make material changes, we will update the effective date and
+          We may update this policy as features evolve. When we make material changes, we will
+          update the effective date and
           <strong>Last updated</strong> date on this page and revise the matching in-app
           <strong>Privacy &amp; Data Safety</strong> screen before the change takes effect.
         </p>

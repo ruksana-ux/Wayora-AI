@@ -10,9 +10,13 @@ node_modules/
 dist/
 .DS_Store
 
+# Encrypted ambient audio evidence vault (never commit audio at rest)
+backend/evidence_vault/
+
 # Mobile (Expo)
 mobile/node_modules/
 mobile/.expo/
+.expo/
 mobile/android/
 mobile/ios/
 mobile/.env

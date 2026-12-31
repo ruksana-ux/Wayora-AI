@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     jwt_secret: str = "dev-only-change-me-before-production-32bytes"
     jwt_expire_minutes: int = 1440
     require_auth: bool = False
+    # Symmetric encryption key for ambient audio evidence at rest. Empty = ephemeral dev key.
+    wayora_evidence_key: str = ""
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 settings = Settings()

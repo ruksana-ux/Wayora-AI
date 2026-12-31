@@ -16,6 +16,7 @@ import {
 export const PRIVACY_POLICY_URL = 'https://ruksana-ux.github.io/Wayora-AI/privacy.html';
 export const DATA_DELETION_ENDPOINT = 'DELETE /api/users/me/data';
 export const DATA_RETENTION_DAYS = 90;
+export const AUDIO_EVIDENCE_RETENTION_DAYS = 7;
 
 interface PrivacyDataSafetyModalProps {
   visible: boolean;
@@ -29,6 +30,7 @@ interface DeletionCounts {
   trip_shares?: number;
   audit_events?: number;
   device_tokens?: number;
+  audio_chunks?: number;
   user_account?: number;
 }
 
@@ -54,8 +56,12 @@ const RETENTION_ROWS: Array<{ label: string; value: string }> = [
     value: 'Stored in AsyncStorage until you clear them, delete the data, or uninstall the app.',
   },
   {
-    label: 'Audio evidence clips',
-    value: 'Not collected in this release. If added later: opt-in, encrypted, short retention.',
+    label: 'Vehicle plate & OCR photo',
+    value: 'Plate photo is processed for OCR and not stored by the app; the normalized plate is bound to the active trip.',
+  },
+  {
+    label: 'Encrypted ambient audio chunks',
+    value: `15-second chunks record only during Level-2/Level-3 risk alerts, are encrypted at rest, and expire automatically after ${AUDIO_EVIDENCE_RETENTION_DAYS} days or on deletion.`,
   },
 ];
 
@@ -89,6 +95,7 @@ export default function PrivacyDataSafetyModal({
         `${counts.trusted_contacts ?? 0} contact(s)`,
         `${counts.trip_shares ?? 0} share link(s)`,
         `${counts.audit_events ?? 0} audit event(s)`,
+        `${counts.audio_chunks ?? 0} encrypted audio chunk(s)`,
         `${counts.device_tokens ?? 0} push token(s)`,
         counts.user_account ? 'account' : '',
       ]
@@ -111,7 +118,7 @@ export default function PrivacyDataSafetyModal({
   const handleDeleteRequest = useCallback(() => {
     Alert.alert(
       'Delete all stored Wayora AI data?',
-      `This calls ${DATA_DELETION_ENDPOINT} and permanently deletes trip records, GPS route history, trusted contacts, share links, audit events and push tokens for your account/device scope. This cannot be undone.`,
+      `This calls ${DATA_DELETION_ENDPOINT} and permanently deletes trip records, GPS route history, trusted contacts, share links, audit events, encrypted ambient audio chunks and push tokens for your account/device scope. This cannot be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -156,7 +163,8 @@ export default function PrivacyDataSafetyModal({
             <Text style={styles.calloutText}>
               Your GPS breadcrumbs, trusted contact numbers and live safety updates are encrypted in
               transit (HTTPS/WSS), kept only for a limited retention window, and permanently deleted
-              when you request deletion.
+              when you request deletion. Ambient audio chunks recorded during Level-2/Level-3 risk
+              alerts are encrypted at rest and expire after {AUDIO_EVIDENCE_RETENTION_DAYS} days.
             </Text>
           </View>
 
@@ -185,19 +193,31 @@ export default function PrivacyDataSafetyModal({
             alerts.
           </Text>
 
-          <Text style={styles.sectionTitle}>3. Future encrypted audio clips</Text>
+          <Text style={styles.sectionTitle}>3. Vehicle plate OCR &amp; encrypted audio blackbox</Text>
           <Text style={styles.bodyText}>
-            Wayora AI does not record audio in this release. If encrypted audio evidence clips are
-            introduced later, they will be opt-in, encrypted in transit (HTTPS/WSS) and at rest,
-            stored with a short retention limit, and permanently deleted when you delete your data.
+            When you scan a vehicle plate, the camera image is sent to the Wayora AI OCR endpoint
+            only to read and normalize the Indian registration number and bind it to your active
+            trip. The photo is not stored by the app; the normalized plate and binding audit event
+            are saved with the trip. Camera access is requested only when you tap scan.
+          </Text>
+          <Text style={styles.bodyText}>
+            During a Level-2 or Level-3 risk alert on an active trip, the app records short
+            15-second ambient audio chunks while the alert remains active and stops cleanly when
+            the risk resolves or the trip ends. Chunks are encrypted in transit (HTTPS/WSS) and at
+            rest on the backend, stored with a SHA-256 integrity checksum, and automatically
+            purged after {AUDIO_EVIDENCE_RETENTION_DAYS} days (at startup, trip completion, or via
+            the purge endpoint), as well as immediately when you delete your data. Microphone access
+            is required for this blackbox and can be denied or revoked in system settings.
           </Text>
 
-          <Text style={styles.sectionTitle}>4. Encryption in transit</Text>
+          <Text style={styles.sectionTitle}>4. Encryption in transit and at rest</Text>
           <Text style={styles.bodyText}>
             Production API calls use HTTPS (TLS) and live streams use WSS (TLS). In local
             development the app may connect to a local HTTP emulator host; never expose that
-            development backend publicly. Push device tokens are stored only as registered device
-            records and are deleted with your data.
+            development backend publicly. Ambient audio evidence chunks are encrypted at rest with
+            symmetric cryptography (Fernet when available, otherwise authenticated HMAC-SHA256
+            stream encryption) and stored outside the public API. Push device tokens are stored
+            only as registered device records and are deleted with your data.
           </Text>
 
           <Text style={styles.sectionTitle}>5. Retention limits</Text>
@@ -215,9 +235,9 @@ export default function PrivacyDataSafetyModal({
             You can permanently delete your stored Wayora AI data at any time by calling{' '}
             <Text style={styles.monoText}>{DATA_DELETION_ENDPOINT}</Text> in the backend. For an
             authenticated account it deletes that account&apos;s trips, GPS route records, trusted
-            contacts, shared-trip links, audit events, push tokens and account row; for an
-            anonymous device scope it deletes only anonymous records. In-memory live trip caches
-            for deleted trips are cleared. Deletion is irreversible.
+            contacts, shared-trip links, audit events, encrypted ambient audio chunks, push tokens
+            and account row; for an anonymous device scope it deletes only anonymous records.
+            In-memory live trip caches for deleted trips are cleared. Deletion is irreversible.
           </Text>
 
           <Pressable

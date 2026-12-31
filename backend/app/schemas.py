@@ -80,7 +80,12 @@ class TripResponse(BaseModel):
     route_distance_m: Optional[float] = None
     route_duration_s: Optional[float] = None
     route_geometry: list[Coordinate] = []
+    vehicle_plate: Optional[str] = None
     message: str
+
+
+class VehiclePlateBindRequest(BaseModel):
+    plate: str = Field(min_length=1, max_length=64)
 
 class AuditEventOut(BaseModel):
     id: int
