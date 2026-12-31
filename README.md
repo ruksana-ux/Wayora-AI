@@ -15,6 +15,7 @@
 - **Vehicle plate OCR scanner (Phase 4):** `POST /api/ocr/plate` accepts a camera/upload photo, base64 image, or raw text and normalizes Indian standard (`KA-06-AB-1234`) and Bharat-series (`24-BH-1234-AA`) plates using `pytesseract` + Pillow when available, with a deterministic regex/heuristic fallback. The mobile `PlateScannerModal` snaps a plate before boarding or during an active trip (with manual/sample entry for emulators), binds the verified `vehicle_plate` to the active trip, and shows a `Vehicle Bound: <plate>` badge.
 - **Encrypted ambient audio blackbox (Phase 4):** During Level-2/Level-3 risk alerts on an active trip, `mobile/src/services/audioBlackbox.ts` records 15-second ambient chunks and uploads them to `POST /api/trips/{trip_id}/audio-chunks`. `backend/app/evidence.py` encrypts each chunk at rest (Fernet or authenticated HMAC-SHA256 stream fallback) in gitignored `backend/evidence_vault/`, stores metadata + SHA-256 checksum with a 7-day TTL, and purges expired chunks at startup, on trip completion, via `POST /api/evidence/purge-expired`, and on explicit data deletion. The badge shows `Audio Blackbox: Standby` or `Audio Blackbox: Recording 15s Chunk`.
 - **Voice-activated discreet SOS / Code-Phrase Trigger (Phase 5):** Passengers configure a personal discreet code phrase (default `"remind me to water the plants"`) through `POST /api/users/me/code-phrase`, stored only as a salted SHA-256 hash (`backend/app/code_phrase.py`, `code_phrase_configs` table). The mobile **Discreet Voice Guard** matches continuous on-device speech transcripts (case- and punctuation-insensitive substring matching) and, on a match during an active trip, silently calls `POST /api/trips/{trip_id}/silent-sos`. The backend normalizes the transcript, escalates the trip to **Level-3 Critical SOS**, writes a `silent_code_phrase_sos` security audit log and `AuditEvent`, triggers high-priority FCM push + trusted-contact dispatch adapters, and returns the calm response `{"triggered": true, "silent_ack": "Reminder noted.", "sos_level": 3}`. The phone shows no siren, red flash, or aggressive vibration; it starts the encrypted 15-second audio blackbox, queues offline SIM SMS fallback when cellular data is unreachable, and shows only `Reminder saved` after the silent test.
+- **Play Store packaging & release readiness (Phase 6):** `mobile/eas.json` configures `development` (internal dev-client APK), `preview` (internal standalone APK), and `production` (signed Android App Bundle `.aab` with `autoIncrement: true` for Google Play `versionCode` releases). `mobile/app.json` declares version `1.0.0`, `android.versionCode: 1`, package `com.ruksanaux.wayoraai`, adaptive icon + splash assets, and Play Store permissions. Root/mobile `.easignore` files exclude `backend/`, `frontend/`, `.venv/`, `*.db`, `backend/evidence_vault/`, and `node_modules/` from EAS cloud uploads; `.gitignore` excludes `.env`, `*.db`, keystores (`*.jks`, `*.keystore`), signed binaries, and evidence vaults. `docs/privacy.html` covers every Google Play Data Safety disclosure and `docs/index.html` provides a clean GitHub Pages landing/redirect; CI runs backend pytest, frontend build, mobile TypeScript, and `npx expo config --type public`; see [`PLAY_STORE_RELEASE.md`](PLAY_STORE_RELEASE.md).
 
 [![CI](https://github.com/ruksana-ux/Wayora-AI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ruksana-ux/Wayora-AI/actions/workflows/ci.yml)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
@@ -193,7 +194,8 @@ cd backend
 Wayora-AI/
 ├── .github/
 │   └── workflows/
-│       └── ci.yml                    # CI: backend pytest + frontend build + mobile type-check
+│       └── ci.yml                    # CI: backend pytest + frontend build + mobile type-check + Expo config
+├── .easignore                        # Repo-root EAS exclusions (backend, frontend, DBs, vault, node_modules)
 ├── backend/
 │   ├── app/
 │   │   ├── main.py                   # FastAPI routes, WebSocket stream, telemetry pipeline
@@ -252,11 +254,14 @@ Wayora-AI/
 │   │       ├── offlineSmsFallback.ts # Network monitor, AsyncStorage queue, SIM SMS fallback + sync
 │   │       ├── audioBlackbox.ts     # Risk-triggered 15s encrypted ambient audio recorder/uploader
 │   │       └── voiceCodePhrase.ts   # On-device discreet code-phrase listener + silent SOS dispatch
-│   ├── app.json                      # Android package, CAMERA/RECORD_AUDIO permissions, expo plugins
+│   ├── app.json                      # Version 1.0.0, versionCode 1, package, adaptive icon/splash, permissions
+│   ├── eas.json                      # EAS build profiles: development/preview APK, production .aab
+│   ├── .easignore                    # EAS exclusions for node_modules, .expo, env, keystores & build artifacts
 │   ├── package.json
 │   ├── package-lock.json
 │   └── .env.example
 ├── docs/
+│   ├── index.html                    # Clean GitHub Pages landing/redirect to privacy.html
 │   └── privacy.html                  # Responsive static privacy policy & Google Play Data Safety page
 ├── Dockerfile                        # Multi-stage slim FastAPI backend image (non-root)
 ├── .dockerignore
@@ -264,7 +269,7 @@ Wayora-AI/
 ├── netlify.toml                      # One-click Netlify React + Vite deployment (API/WS proxy headers)
 ├── LICENSE                           # Apache License 2.0
 ├── SECURITY_AND_PRIVACY.md           # Pre-pilot security & privacy checklist
-├── PLAY_STORE_RELEASE.md             # Google Play permissions, Data Safety mapping & release checklist
+├── PLAY_STORE_RELEASE.md             # Step-by-step GitHub Pages, EAS .aab & Play Console release guide
 ├── .gitignore
 └── README.md
 ```
@@ -359,9 +364,10 @@ cd backend
 cd ..\frontend
 npm run build
 
-# Mobile TypeScript check
+# Mobile TypeScript check + Expo config validation
 cd ..\mobile
 npx tsc --noEmit
+npx expo config --type public
 
 # Optional: WebSocket load benchmark and live metrics (from backend/)
 cd ..\backend
@@ -374,10 +380,10 @@ macOS/Linux equivalents:
 ```bash
 cd backend && python -m pytest -v
 cd frontend && npm run build
-cd mobile && npx tsc --noEmit
+cd mobile && npx tsc --noEmit && npx expo config --type public
 ```
 
-The GitHub Actions workflow in `.github/workflows/ci.yml` runs the same checks on every push and pull request to `main` (Python 3.12 backend job, Node.js 20 frontend and mobile jobs). Backend tests total **56 passing** and include `backend/tests/test_ml_rag.py` (hybrid ML anomaly scoring, deterministic-floor fusion, local RAG advisory retrieval, grounded co-pilot citations, WebSocket GPS streaming, `/api/metrics`), `backend/tests/test_fare_audit.py` (tariff-card grounding, exact ₹ overcharge math, traffic-congestion vs. commercial-detour classification, `GET /api/trips/{trip_id}/fare-audit`, `GET /api/safe-havens` ranking/helplines, and authenticated/anonymous `DELETE /api/users/me/data`), `backend/tests/test_evidence_ocr.py` (Indian standard/Bharat-series plate normalization and OCR confusion repair, text/image/base64 OCR endpoint payloads with trip binding, encrypted audio chunk upload + SHA-256 verification with Fernet and HMAC-SHA256 stream fallback, ephemeral dev key, 7-day TTL purge via endpoint/startup/trip completion, deletion cleanup, and `.gitignore` vault exclusion), and `backend/tests/test_silent_sos.py` (hashed code-phrase configuration/defaults, normalized transcript matching with case/punctuation/chatter variations, non-matching transcript rejection with no SOS audit event, default-phrase Level-3 escalation with structured audit log + persisted `AuditEvent`, high-priority FCM push + trusted-contact dispatch spies, and code-phrase deletion cleanup).
+The GitHub Actions workflow in `.github/workflows/ci.yml` runs the same checks on every push and pull request to `main`: backend `pytest -q` (Python 3.12), frontend `npm ci` + `npm run build` (Node.js 20), and mobile `npm install` + `npx tsc --noEmit` + `npx expo config --type public` (Node.js 20). Backend tests total **56 passing** and include `backend/tests/test_ml_rag.py` (hybrid ML anomaly scoring, deterministic-floor fusion, local RAG advisory retrieval, grounded co-pilot citations, WebSocket GPS streaming, `/api/metrics`), `backend/tests/test_fare_audit.py` (tariff-card grounding, exact ₹ overcharge math, traffic-congestion vs. commercial-detour classification, `GET /api/trips/{trip_id}/fare-audit`, `GET /api/safe-havens` ranking/helplines, and authenticated/anonymous `DELETE /api/users/me/data`), `backend/tests/test_evidence_ocr.py` (Indian standard/Bharat-series plate normalization and OCR confusion repair, text/image/base64 OCR endpoint payloads with trip binding, encrypted audio chunk upload + SHA-256 verification with Fernet and HMAC-SHA256 stream fallback, ephemeral dev key, 7-day TTL purge via endpoint/startup/trip completion, deletion cleanup, and `.gitignore` vault exclusion), and `backend/tests/test_silent_sos.py` (hashed code-phrase configuration/defaults, normalized transcript matching with case/punctuation/chatter variations, non-matching transcript rejection with no SOS audit event, default-phrase Level-3 escalation with structured audit log + persisted `AuditEvent`, high-priority FCM push + trusted-contact dispatch spies, and code-phrase deletion cleanup).
 
 ### Key Configuration
 
@@ -400,6 +406,26 @@ The GitHub Actions workflow in `.github/workflows/ci.yml` runs the same checks o
 | `PORT` | `8000` | Container listen port (Render injects its own value; honored by the `Dockerfile`) |
 
 `backend/.env`, `*.db` files, and encrypted audio chunks in `backend/evidence_vault/` are git-ignored; never commit secrets, local databases, or audio evidence artifacts. RAG and metrics require **no** external API keys or extra services; the local advisory knowledge base ships in `backend/data/transit_advisories.json`.
+
+## Google Play Store & Release Readiness
+
+- **Public Privacy Policy & Data Safety pages (`docs/`):** `docs/privacy.html` is the responsive policy covering foreground/background location (`ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`) and Prominent Disclosure compliance, adaptive polling (`20 s` on-route / `5 s` off-route or elevated risk), trusted emergency contact names/phone numbers and offline SIM SMS fallback, 15-second encrypted ambient audio chunks (`SHA-256` checksum + symmetric encryption at rest, automatic 7-day TTL deletion, instant deletion via `DELETE /api/users/me/data`), Discreet Voice Guard hashed code phrase, HTTPS/WSS in transit, and developer contact `ruksana-ux`. `docs/index.html` is a clean GitHub Pages landing/redirect to the policy. Publish both by enabling **Settings → Pages → Deploy from a branch → `main` / `/docs`**:
+  - Landing page: `https://ruksana-ux.github.io/Wayora-AI/`
+  - Privacy Policy URL: `https://ruksana-ux.github.io/Wayora-AI/privacy.html`
+- **EAS Android packaging (`mobile/eas.json`, `mobile/app.json`):** three build profiles — `development` (internal dev-client APK), `preview` (internal standalone APK), and `production` (`"android": { "buildType": "app-bundle" }` with `autoIncrement: true` and `appVersionSource: "remote"` so Play Console `versionCode` increments per release). `mobile/app.json` sets version `1.0.0`, `android.versionCode: 1`, `android.package: "com.ruksanaux.wayoraai"`, adaptive icon + splash (`./assets/splash-icon.png`) references, and Play Store permissions (`ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`, `CAMERA`, `RECORD_AUDIO`).
+- **Cloud build exclusions:** root `.easignore` excludes `backend/`, `frontend/`, `.venv/`, `*.db`, `backend/evidence_vault/`, and `node_modules/`; `mobile/.easignore` excludes `node_modules/`, `.expo/`, native folders, env files, keystores, and build artifacts. `.gitignore` ignores `.env`, `*.db`, `*.jks`, `*.keystore`, `*.aab`/`*.apk`, and `evidence_vault/` so secrets, databases, signing keys, and audio evidence are never committed.
+- **Build a signed `.aab`:**
+
+```powershell
+cd mobile
+npm install
+npx eas login
+npx eas build --platform android --profile production
+```
+
+  Or run `cd mobile && npx eas login && npx eas build --platform android --profile production` from the repository root; set `EXPO_PUBLIC_API_URL` to the production HTTPS API before building. Optional direct upload: `npx eas submit --platform android --profile production`.
+- **CI gates (`.github/workflows/ci.yml`):** every push and pull request to `main` runs backend `pytest -q` (all 56 tests across geo/risk/API/auth/push/ML-RAG/fare-audit/OCR-evidence/silent-SOS), frontend `npm ci` + `npm run build`, and mobile `npm install` + `npx tsc --noEmit` + `npx expo config --type public`.
+- **Release guide:** see [`PLAY_STORE_RELEASE.md`](PLAY_STORE_RELEASE.md) for the GitHub Pages steps, exact EAS commands, Google Play Console Data Safety answers, Background Location disclosure video declaration, and Closed Testing track setup (including the 12-tester / 14-day requirement for new personal developer accounts).
 
 ## Safety & Privacy Disclaimer
 

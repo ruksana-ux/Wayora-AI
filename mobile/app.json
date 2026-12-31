@@ -2,9 +2,14 @@
   "expo": {
     "name": "Wayora AI",
     "slug": "wayora-ai",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#07131C"
+    },
     "userInterfaceStyle": "dark",
     "scheme": "wayora-ai",
     "ios": {
@@ -13,6 +18,7 @@
     },
     "android": {
       "package": "com.ruksanaux.wayoraai",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#07131C",
         "foregroundImage": "./assets/android-icon-foreground.png",

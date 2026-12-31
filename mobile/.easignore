@@ -1,0 +1,38 @@
+# EAS cloud build archive exclusions for the Expo project root (mobile/).
+# Keep native build artifacts, dependencies, and local secrets out of cloud uploads.
+
+node_modules/
+.expo/
+.git/
+android/
+ios/
+dist/
+web-build/
+*.db
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+*.apk
+*.aab
+*.ipa
+*.tsbuildinfo
+.metro-health-check*
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store
+
+# Repo-level paths are outside the Expo project root, listed defensively.
+backend/
+frontend/
+.venv/
+venv/
+backend/evidence_vault/
+evidence_vault/

@@ -664,8 +664,8 @@
             <tbody>
               <tr>
                 <th scope="row">Precise &amp; approximate location</th>
-                <td>Latitude, longitude, speed, heading, GPS accuracy, timestamp, route geometry, GPS breadcrumbs</td>
-                <td>Only after you accept the prominent location disclosure and start a trip, including while the app is in the background or closed.</td>
+                <td>Latitude, longitude, speed, heading, GPS accuracy, timestamp, route geometry, foreground and background GPS breadcrumbs</td>
+                <td>Only after you accept the Prominent Disclosure and start a trip, including while the app is in the background or closed (<code>ACCESS_FINE_LOCATION</code> / <code>ACCESS_BACKGROUND_LOCATION</code>).</td>
               </tr>
               <tr>
                 <th scope="row">Trip details</th>
@@ -733,6 +733,15 @@
           background-location prompt, and background trip monitoring refuses to start without a
           stored acceptance.
         </p>
+        <p>
+          Wayora AI is committed to Google Play's <strong>Prominent Disclosure</strong> and
+          background-location requirements. After you accept, the app requests foreground location
+          first and then <strong>background location</strong> (<code>ACCESS_BACKGROUND_LOCATION</code>)
+          so it can keep collecting <strong>foreground and background GPS breadcrumbs</strong>
+          during an active trip even when the app is backgrounded or closed. A persistent
+          foreground-service notification (“Wayora AI Safety Monitor”) stays visible while
+          background monitoring runs, and you can stop a trip at any time.
+        </p>
         <h3>What is collected during an active trip</h3>
         <ul>
           <li>Validated GPS samples: latitude, longitude, speed, accuracy, heading, and timestamp.</li>
@@ -754,6 +763,11 @@
             <strong>Adaptive polling:</strong> the app polls every <code>20 seconds</code> while
             you are on-route and every <code>5 seconds</code> while you are off-route or in an
             elevated-risk state, to preserve battery without weakening safety checks.
+          </li>
+          <li>
+            <strong>Foreground &amp; background:</strong> the same verified GPS breadcrumbs are
+            uploaded during an active trip whether the app is open in the foreground or running in
+            the background under <code>ACCESS_BACKGROUND_LOCATION</code>.
           </li>
         </ul>
         <h3>What happens to your GPS breadcrumbs</h3>
@@ -778,10 +792,11 @@
       <section class="card" id="contacts">
         <h2><span class="num">04</span>Trusted contacts &amp; emergency SMS</h2>
         <p>
-          Trusted contact numbers you enter are stored on-device in AsyncStorage so the offline SIM
-          SMS fallback can work without connectivity. If you add contacts through the API while
-          signed in, they are also stored in your Wayora AI account. They are used only for the
-          safety alerts and SOS actions you explicitly trigger.
+          Trusted emergency contact <strong>names and phone numbers</strong> you enter are stored
+          on-device in AsyncStorage so the <strong>offline SIM SMS fallback</strong> can work
+          without connectivity. If you add contacts through the API while signed in, they are also
+          stored in your Wayora AI account. They are used only for the safety alerts and SOS
+          actions you explicitly trigger.
         </p>
         <ul>
           <li>
@@ -790,10 +805,12 @@
             contact at any time.
           </li>
           <li>
-            <strong>Offline SMS fallback:</strong> when your phone is offline or a telemetry upload
-            fails during an elevated risk state, the app opens your phone's messaging app with a
-            compact emergency payload for your chosen contacts (trip ID, verified GPS coordinates, a
-            maps pin, optional vehicle registration, and risk level).
+            <strong>Offline SIM SMS fallback:</strong> when your phone is offline or a telemetry
+            upload fails during an elevated risk state, the app opens your phone's messaging app
+            with a compact emergency payload for your chosen contacts (trip ID, verified GPS
+            coordinates, a maps pin, optional vehicle registration, and risk level). Wayora AI does
+            not read your SMS inbox and does not request SMS send permission; the system SMS
+            composer hands the message to your SIM/messaging app.
           </li>
           <li>
             <strong>Delivery honesty:</strong> Wayora AI does not verify that an SMS was sent or
@@ -824,11 +841,17 @@
           stops cleanly when the risk resolves or the trip ends. Microphone permission is required
           and can be denied or revoked in system settings.
         </p>
+        <p>
+          <strong>Audio blackbox summary:</strong> <strong>15-second encrypted audio chunks</strong>
+          are integrity-checked with a <strong>SHA-256</strong> checksum, encrypted at rest with
+          symmetric cryptography, automatically purged by the <strong>7-day TTL</strong>, and
+          deleted immediately when you call <code>DELETE /api/users/me/data</code>.
+        </p>
         <ul>
           <li><strong>Encrypted at rest:</strong> chunks are encrypted on the backend with symmetric cryptography (<code>cryptography.Fernet</code> when installed, otherwise an authenticated HMAC-SHA256 stream cipher using the <code>WAYORA_EVIDENCE_KEY</code> secret; an ephemeral development key is generated if unset) and stored in <code>backend/evidence_vault/</code>, which is excluded from git.</li>
           <li><strong>Integrity:</strong> each chunk stores a SHA-256 checksum of the plaintext audio alongside <code>chunk_id</code>, <code>trip_id</code>, <code>sequence_num</code>, <code>created_at</code>, and <code>expires_at</code>.</li>
-          <li><strong>7-day TTL:</strong> chunks expire 7 days after creation and are permanently purged at application startup, on trip completion, via <code>POST /api/evidence/purge-expired</code>, and whenever you delete your data.</li>
-          <li><strong>Deletable:</strong> <code>DELETE /api/users/me/data</code> permanently deletes your audio chunk metadata rows and encrypted vault files as well as your trips and account data.</li>
+          <li><strong>Automatic 7-day TTL deletion:</strong> chunks expire 7 days after creation and are permanently purged at application startup, on trip completion, via <code>POST /api/evidence/purge-expired</code>, and whenever you delete your data.</li>
+          <li><strong>Instant user deletion:</strong> <code>DELETE /api/users/me/data</code> permanently deletes your audio chunk metadata rows and encrypted vault files as well as your trips, contacts, audit events, hashed code-phrase config, push tokens and account data.</li>
           <li><strong>Not shared:</strong> raw audio chunks are never returned by the public API or shared with trusted contacts in this release.</li>
         </ul>
         <h3>Discreet Voice Guard (optional code-phrase SOS)</h3>
@@ -1085,6 +1108,7 @@
           maintainer through the project repository:
         </p>
         <div class="contact-box">
+          <div><strong>Developer / maintainer:</strong> <a href="https://github.com/ruksana-ux" rel="noopener">ruksana-ux</a></div>
           <div><strong>Project:</strong> <a href="https://github.com/ruksana-ux/Wayora-AI" rel="noopener">github.com/ruksana-ux/Wayora-AI</a></div>
           <div><strong>Issues (mark “Privacy”):</strong> <a href="https://github.com/ruksana-ux/Wayora-AI/issues" rel="noopener">github.com/ruksana-ux/Wayora-AI/issues</a></div>
           <div><strong>Data deletion endpoint:</strong> <code>DELETE /api/users/me/data</code></div>

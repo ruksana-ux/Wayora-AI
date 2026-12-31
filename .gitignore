@@ -13,7 +13,7 @@ dist/
 # Encrypted ambient audio evidence vault (never commit audio at rest)
 backend/evidence_vault/
 
-# Mobile (Expo)
+# Mobile (Expo) & Play Store release artifacts
 mobile/node_modules/
 mobile/.expo/
 .expo/
@@ -21,3 +21,15 @@ mobile/android/
 mobile/ios/
 mobile/.env
 mobile/.env.local
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.aab
+*.apk
+*.ipa
+.eas/
+mobile/.eas/
+**/evidence_vault/

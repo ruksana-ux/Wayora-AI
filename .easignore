@@ -1,0 +1,44 @@
+# EAS cloud build archive exclusions (repository root).
+# EAS builds for the mobile app run from mobile/, which uses mobile/.easignore;
+# this root file keeps any repo-root EAS invocation from uploading unrelated trees,
+# local secrets, databases, signed binaries, or evidence vault contents.
+
+.git/
+.github/
+.venv/
+venv/
+**/.venv/
+**/venv/
+backend/
+frontend/
+**/node_modules/
+node_modules/
+backend/evidence_vault/
+**/evidence_vault/
+*.db
+**/*.db
+.env
+**/.env
+.env.*
+**/.env.*
+!.env.example
+!**/.env.example
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.mobileprovision
+**/*.jks
+**/*.keystore
+*.apk
+*.aab
+*.ipa
+.expo/
+**/.expo/
+dist/
+**/dist/
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+**/.pytest_cache/

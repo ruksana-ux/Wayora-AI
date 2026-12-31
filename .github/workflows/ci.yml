@@ -81,3 +81,9 @@ jobs:
 
       - name: Type-check mobile app
         run: npx tsc --noEmit
+
+      - name: Validate Expo app config
+        run: npx expo config --type public
+        env:
+          CI: "true"
+          EXPO_NO_TELEMETRY: "1"
