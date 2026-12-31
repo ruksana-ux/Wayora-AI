@@ -41,6 +41,13 @@
           "locationWhenInUsePermission": "Allow Wayora AI to use your location to monitor your trip route for unexpected deviations and share live safety updates with your trusted contacts.",
           "locationAlwaysAndWhenInUsePermission": "Allow Wayora AI to access your location even when the app is closed or not in use so it can monitor your trip route for unexpected deviations and share live safety updates with your trusted contacts."
         }
+      ],
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "wayora_sos_alerts",
+          "color": "#F97316"
+        }
       ]
     ]
   }

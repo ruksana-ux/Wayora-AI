@@ -5,6 +5,8 @@
 - **Deterministic route-corridor auditing:** Haversine distance-to-route checks flag off-corridor movement, persistent deviations, and unscheduled stops.
 - **Fare-padding scam detection:** Consecutive deviation persistence, stop-duration checks, and planned-vs-actual detour ratios surface suspected long-route detours and fare padding.
 - **Real-time alerts & grounded co-pilot guidance:** WebSocket safety alerts, tiered SOS escalation (silent check-in → deterrent call → confirmed contact alerts), nearby police directory lookup, and a 7-language interface with an AI co-pilot that translates deterministic risk into calm next steps.
+- **High-priority FCM push notifications:** Level-2/3 safety alerts and SOS events dispatch through the FCM HTTP v1 adapter to registered mobile devices on the high-importance `wayora_sos_alerts` channel, with an explicit verified dry-run/log mode when Firebase credentials are not configured.
+- **Offline SIM SMS fallback:** When the phone loses connectivity or telemetry uploads fail during an active Level-2/3 risk state, the mobile app queues a compact emergency SMS with trip ID, verified GPS, Google Maps pin, vehicle registration, and risk level for trusted contacts, then syncs the fallback event to FastAPI when back online.
 
 [![CI](https://github.com/ruksana-ux/Wayora-AI/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ruksana-ux/Wayora-AI/actions/workflows/ci.yml)
 [![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
@@ -49,6 +51,9 @@ flowchart LR
 - **Nearby police & emergency directory:** OpenStreetMap/Overpass lookup with distances and directions, plus emergency numbers for India, US, UK, Spain, and France. Directory lookup only — not an emergency dispatch channel.
 - **Grounded AI co-pilot:** Answers questions such as “Why did I get an alert?”, “What should I do about SOS?”, and “How do I share my trip?” using the deterministic risk reasons. It returns `decision_authority: deterministic_rules_only`.
 - **Consent, privacy & auditability:** Optional JWT auth with ownership checks (`REQUIRE_AUTH=true`), contact invitation consent required before SOS dispatch, explicit passenger consent for expiring live-share links, share revocation, and per-trip audit events.
+- **High-priority FCM push notifications (Phase 2):** `POST /api/devices/register` upserts a `device_tokens` record (`user_id`, `device_token`, `platform`, `updated_at`) and returns only a masked token preview. Level-2 (medium) and Level-3 (high) alerts, plus confirmed SOS events, dispatch alongside WebSocket alerts via `backend/app/push.py` using FCM HTTP v1 (`android.priority: "high"`, `channel_id: "wayora_sos_alerts"`, default sound, vibration pattern, `PUBLIC` lock-screen visibility, `PRIORITY_MAX`). Set `FIREBASE_CREDENTIALS_JSON` to a Firebase service-account JSON string for live delivery; when unset, the adapter runs in **verified dry-run/log mode**, logs masked payload previews, and always reports `verified_delivery: false` without claiming any push was sent. Provider/configuration failures are reported safely without crashing the alert pipeline.
+- **Android push channel & payload handling:** the mobile app creates the high-importance `wayora_sos_alerts` channel, requests notification permission, obtains the native device push token (with graceful simulator/emulator fallback), registers it with the backend, and handles foreground, background, terminated, and notification-tap payloads. Background data-only payloads are rendered as local high-priority SOS notifications.
+- **Offline SIM SMS fallback (Phase 2):** the mobile app monitors `expo-network` and persists a fallback queue in AsyncStorage. When `isConnected === false` or a telemetry upload fails during an active trip with Level-2/3 risk, it builds a compact emergency SMS containing the trip ID, verified `lat, lng`, Google Maps pin link, vehicle registration (if entered), and risk level, then opens `SMS.sendSMSAsync()` for configured trusted contacts. If SMS is unavailable (for example on an emulator), the payload is safely kept queued and logged. Each fallback event is later synced through `POST /api/trips/{trip_id}/fallback-events` (persisted as an `offline_sms_fallback` audit event). SMS success means the composer was handed to the device messaging app; delivery is never claimed as verified by the app.
 - **Simulation lab:** Deterministic telemetry scenarios (`normal`, `traffic_diversion`, `off_route_scam`, `long_stop`) for reproducible demos and tests.
 - **Ride-platform adapters:** Official payload import adapters for Uber, Ola, Namma Yatri, and international platforms — no scraping; partner API clients remain unconfigured until official credentials are supplied.
 - **7-language interface:** English, Hindi, Kannada, Tamil, Telugu, Spanish, and French.
@@ -67,7 +72,8 @@ Wayora-AI/
 │   │   ├── risk.py                   # Explainable deterministic risk scoring
 │   │   ├── routing.py                # OSRM route fetch + deterministic simulator scenarios
 │   │   ├── copilot.py                # Grounded co-pilot guidance (never overrides risk)
-│   │   ├── alerts.py                 # Contact consent gate + verified SMS dispatch
+│   │   ├── alerts.py                 # Contact consent gate + verified SMS dispatch + push hook
+│   │   ├── push.py                   # High-priority FCM HTTP v1 adapter + dry-run mode
 │   │   ├── places.py                 # OSM/Overpass police directory + emergency numbers
 │   │   ├── auth.py                   # Password hashing, JWT, ownership checks
 │   │   ├── ride_adapters.py          # Uber / Ola / Namma Yatri / international adapters
@@ -76,7 +82,7 @@ Wayora-AI/
 │   │   └── schemas.py                # Request/response models
 │   ├── migrations/
 │   │   └── 001_postgis_schema.sql    # PostgreSQL + PostGIS production schema
-│   ├── tests/                        # pytest suite (geo, risk, API, auth, copilot, adapters)
+│   ├── tests/                        # pytest suite (geo, risk, API, auth, copilot, adapters, push)
 │   ├── requirements.txt
 │   └── .env.example
 ├── frontend/
@@ -90,13 +96,17 @@ Wayora-AI/
 │   ├── vite.config.ts
 │   └── .env.example
 ├── mobile/
-│   ├── App.tsx                       # Trip monitor UI, API URL, permissions, live status
+│   ├── App.tsx                       # Trip monitor, offline/emergency fallback status card + simulator
 │   ├── src/
 │   │   ├── components/
 │   │   │   └── LocationDisclosureModal.tsx  # Play-compliant prominent disclosure
+│   │   ├── config/
+│   │   │   └── api.ts                # Shared API_BASE_URL
 │   │   └── services/
-│   │       └── locationTracker.ts    # Foreground service, adaptive GPS, drift filter
-│   ├── app.json                      # Android package, permissions, expo-location plugin
+│   │       ├── locationTracker.ts    # Foreground service, adaptive GPS, drift filter
+│   │       ├── pushNotifications.ts  # SOS channel, FCM token/register, foreground/background handlers
+│   │       └── offlineSmsFallback.ts # Network monitor, AsyncStorage queue, SIM SMS fallback + sync
+│   ├── app.json                      # Android package, permissions, expo-location + expo-notifications plugins
 │   ├── package.json
 │   ├── package-lock.json
 │   └── .env.example
@@ -153,6 +163,15 @@ npx expo start                       # or build a dev client: npx expo run:andro
 - Background location and the `Wayora AI Safety Monitor` foreground notification require an Android development build (`npx expo run:android`); Expo Go does not support background location.
 - The GPS engine filters readings with accuracy worse than `25m` or stationary drift under `5m`, and polls every `20s` on-route or `5s` when off-route/elevated-risk.
 
+**Phase 2 — push notifications and offline SIM SMS fallback**
+
+- On startup the app creates the high-importance Android channel `wayora_sos_alerts` (sound, custom vibration pattern, `PUBLIC` lock-screen visibility), requests notification permission, obtains the native FCM device token, and registers it at `POST /api/devices/register`. The app UI shows the live push registration status. On emulators/simulators, or when a native token is unavailable, registration falls back gracefully without crashing.
+- Foreground, background, terminated, and notification-tap payloads are handled. Data-only background payloads are presented as local high-priority SOS notifications, and the last received alert is shown in the app.
+- **Offline & Emergency Fallback Status** card: shows live network status (`Online` or `Offline — SIM SMS Fallback Ready`), push registration status, and inputs for an optional vehicle registration plus comma-separated trusted contacts. Tap **Save Emergency Settings** to persist them.
+- Tap **Simulate Offline Off-Route Test** to test the compressed emergency SMS payload locally without disabling PC or device internet. The test uses the active trip's verified GPS fix when available (otherwise a deterministic sample pin) and forces a Level-3 high-risk fallback event. Example payload: `Wayora SOS L3 HIGH | Trip: ... | GPS: lat, lng | Map: https://maps.google.com/?q=lat,lng | Vehicle: KA01AB1234`.
+- When the device is offline or a telemetry upload fails during an active Level-2/3 risk state, the app queues the fallback event in AsyncStorage and opens the device SMS composer for trusted contacts via `SMS.sendSMSAsync()`. If SMS is unavailable, the payload stays safely queued and logged. Events sync to `POST /api/trips/{trip_id}/fallback-events` when online. SMS success means the composer was handed to the messaging app — delivery is **not** verified by Wayora AI.
+- **Real FCM delivery requires a native Firebase setup:** add your Android Firebase `google-services.json` to the native build (for example via `android.googleServicesFile` in `app.json` or your EAS build configuration), and set backend `FIREBASE_CREDENTIALS_JSON` to the Firebase service-account JSON. Without these, the backend runs in verified dry-run/log mode and the mobile app reports its emulator/token fallback status.
+
 ### 4. Tests & Build
 
 ```powershell
@@ -191,6 +210,7 @@ The GitHub Actions workflow in `.github/workflows/ci.yml` runs the same checks o
 | `REQUIRE_AUTH` | `false` | Require JWT auth and ownership checks on protected routes |
 | `JWT_SECRET` | dev-only value | Must be replaced with a strong secret before any deployment |
 | `TWILIO_*` | empty | Optional verified SMS delivery for consenting contacts |
+| `FIREBASE_CREDENTIALS_JSON` | empty | Firebase service-account JSON string for live FCM HTTP v1 delivery. Empty = verified dry-run/log mode; no live push is sent or claimed. Never commit this value. |
 | `EXPO_PUBLIC_API_URL` | `http://10.0.2.2:8000` | Mobile app FastAPI base URL (Android emulator host default) |
 
 `backend/.env` and `*.db` files are git-ignored; never commit secrets or local databases.
@@ -202,6 +222,7 @@ The GitHub Actions workflow in `.github/workflows/ci.yml` runs the same checks o
 - **Route deviations can be normal:** Traffic congestion, road closures, construction, and official diversions can move a vehicle outside the planned corridor. A deviation, detour ratio, or risk score is an explainable signal for a calm check-in — not proof of a scam or wrongdoing.
 - **AI co-pilot limits:** The co-pilot translates deterministic metrics into calm guidance and never overrides safety rules, risk scores, or emergency dispatch decisions.
 - **Consent & delivery honesty:** Trusted contacts must accept an invitation before receiving SOS notifications; SMS delivery is reported as verified only when a configured provider confirms it. In unconfigured environments, messages are logged as not sent. Live-share links require explicit passenger consent, expire, and can be revoked.
+- **Push & offline SMS honesty:** Without `FIREBASE_CREDENTIALS_JSON` the backend runs FCM in verified dry-run/log mode and never claims a push was delivered. On mobile, `SMS.sendSMSAsync()` opens the device messaging app; a handed-off composer is not proof that an SMS was actually sent or delivered. Offline fallback events are synced for audit when connectivity returns.
 - **Before real-user pilots:** Complete the checklist in [`SECURITY_AND_PRIVACY.md`](SECURITY_AND_PRIVACY.md), including HTTPS/WSS, secrets management, data retention, and legal review for each launch region.
 
 ## License

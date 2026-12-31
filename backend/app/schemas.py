@@ -83,3 +83,33 @@ class AuditEventOut(BaseModel):
     event_type: str
     detail: str
     created_at: datetime
+
+class DeviceRegisterRequest(BaseModel):
+    user_id: Optional[str] = Field(default=None, max_length=36)
+    device_token: str = Field(min_length=1, max_length=512)
+    platform: Literal["android", "ios", "web"] = "android"
+
+class DeviceRegisterResponse(BaseModel):
+    registered: bool
+    id: int
+    user_id: Optional[str] = None
+    platform: str
+    device_token_preview: str
+    updated_at: datetime
+    message: str
+
+class FallbackEventSync(BaseModel):
+    event_id: str = Field(min_length=1, max_length=80)
+    trip_id: str = Field(min_length=1, max_length=80)
+    risk_level: Literal["medium", "high"]
+    risk_score: Optional[int] = Field(default=None, ge=0, le=100)
+    trigger: str = Field(min_length=1, max_length=40)
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+    maps_url: str = Field(min_length=1, max_length=300)
+    vehicle_registration: Optional[str] = Field(default=None, max_length=32)
+    message: str = Field(min_length=1, max_length=1000)
+    contacts: list[str] = []
+    sms_status: Optional[str] = Field(default=None, max_length=40)
+    sms_result: Optional[str] = Field(default=None, max_length=300)
+    created_at: datetime

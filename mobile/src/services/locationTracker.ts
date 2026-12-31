@@ -1,11 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
+import { API_BASE_URL } from '../config/api';
+import { handleTelemetryUploadFailure } from './offlineSmsFallback';
+
+export { API_BASE_URL };
 
 export const BACKGROUND_LOCATION_TASK = 'wayora-background-location';
-export const API_BASE_URL = (
-  process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:8000'
-).replace(/\/+$/, '');
 
 export const FOREGROUND_NOTIFICATION_TITLE = 'Wayora AI Safety Monitor';
 export const FOREGROUND_NOTIFICATION_BODY = 'Wayora AI is actively monitoring your route';
@@ -374,6 +375,23 @@ async function handleBackgroundLocation(location: Location.LocationObject): Prom
     lastTelemetry: telemetry ?? snapshot.lastTelemetry,
   };
   await writeTrackingSnapshot(nextSnapshot);
+
+  if (uploadError) {
+    try {
+      // If the backend upload failed while the active trip already has a
+      // Level-2/Level-3 risk state, activate the persistent offline SIM SMS queue.
+      await handleTelemetryUploadFailure({
+        tripId,
+        lat: validated.lat,
+        lng: validated.lng,
+        riskLevel: nextSnapshot.lastRiskLevel,
+        riskScore: nextSnapshot.lastRiskScore,
+        error: uploadError,
+      });
+    } catch {
+      // Emergency fallback must never interrupt background location tracking.
+    }
+  }
 
   if (nextIntervalMs !== snapshot.intervalMs) {
     try {

@@ -1,5 +1,9 @@
 import { registerRootComponent } from 'expo';
 
+// Define the background push notification task and foreground handler at
+// module scope before the app component is imported (required by expo-task-manager).
+import './src/services/pushNotifications';
+
 import App from './App';
 
 // registerRootComponent calls AppRegistry.registerComponent('main', () => App);

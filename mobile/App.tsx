@@ -11,6 +11,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import LocationDisclosureModal, {
@@ -29,6 +30,32 @@ import {
   syncAdaptivePolling,
 } from './src/services/locationTracker';
 import type { TrackingSnapshot } from './src/services/locationTracker';
+import {
+  formatPushStatusLabel,
+  getLastPushAlert,
+  getPushNotificationStatus,
+  initializePushNotifications,
+  retryPushRegistration,
+} from './src/services/pushNotifications';
+import type {
+  IncomingPushAlert,
+  PushRegistrationState,
+} from './src/services/pushNotifications';
+import {
+  getEmergencySettings,
+  getLastKnownNetworkState,
+  getOfflineFallbackSummary,
+  initializeOfflineFallbackMonitor,
+  parseTrustedContacts,
+  saveEmergencySettings,
+  simulateOfflineOffRouteTest,
+  subscribeToNetworkState,
+  syncOfflineFallbackQueue,
+} from './src/services/offlineSmsFallback';
+import type {
+  NetworkSnapshot,
+  OfflineFallbackSummary,
+} from './src/services/offlineSmsFallback';
 
 type PermissionState = 'granted' | 'denied' | 'undetermined';
 
@@ -128,19 +155,43 @@ export default function App() {
   const [message, setMessage] = useState(
     'Accept the location disclosure to enable background trip monitoring.',
   );
+  const [pushStatus, setPushStatus] = useState<PushRegistrationState>(() =>
+    getPushNotificationStatus(),
+  );
+  const [lastPushAlert, setLastPushAlert] = useState<IncomingPushAlert | null>(() =>
+    getLastPushAlert(),
+  );
+  const [network, setNetwork] = useState<NetworkSnapshot>(() =>
+    getLastKnownNetworkState(),
+  );
+  const [vehicleRegistration, setVehicleRegistration] = useState('');
+  const [contactsInput, setContactsInput] = useState('');
+  const [emergencySummary, setEmergencySummary] = useState<OfflineFallbackSummary>({
+    pendingCount: 0,
+    totalEvents: 0,
+    lastEvent: null,
+  });
+  const [simTestBusy, setSimTestBusy] = useState(false);
+  const [emergencyMessage, setEmergencyMessage] = useState(
+    'Configure trusted contacts to enable offline SIM SMS fallback.',
+  );
 
   const refreshRuntimeState = useCallback(async () => {
     try {
-      const [nextSnapshot, foreground, background] = await Promise.all([
+      const [nextSnapshot, foreground, background, fallbackSummary] = await Promise.all([
         getTrackingSnapshot(),
         Location.getForegroundPermissionsAsync(),
         Location.getBackgroundPermissionsAsync(),
+        getOfflineFallbackSummary(),
       ]);
       setSnapshot(nextSnapshot);
       setPermissions({
         foreground: normalizePermission(foreground.status),
         background: normalizePermission(background.status),
       });
+      setPushStatus(getPushNotificationStatus());
+      setLastPushAlert(getLastPushAlert());
+      setEmergencySummary(fallbackSummary);
       if (nextSnapshot.active) {
         await syncAdaptivePolling();
       }
@@ -151,6 +202,7 @@ export default function App() {
 
   useEffect(() => {
     let mounted = true;
+    let unsubscribeNetwork: (() => void) | null = null;
 
     const bootstrap = async () => {
       const consent = await getLocationConsent();
@@ -158,6 +210,67 @@ export default function App() {
         setDisclosureVisible(consent?.status !== 'accepted');
       }
       await refreshRuntimeState();
+
+      try {
+        const [initialNetwork, settings, summary] = await Promise.all([
+          initializeOfflineFallbackMonitor(async () => {
+            const snap = await getTrackingSnapshot();
+            return {
+              active: snap.active,
+              tripId: snap.tripId,
+              lat: snap.lastLat,
+              lng: snap.lastLng,
+              riskLevel: snap.lastRiskLevel,
+              riskScore: snap.lastRiskScore,
+              lastValidatedAt: snap.lastValidatedAt,
+            };
+          }),
+          getEmergencySettings(),
+          getOfflineFallbackSummary(),
+        ]);
+        if (mounted) {
+          setNetwork(initialNetwork);
+          setVehicleRegistration(settings.vehicleRegistration);
+          setContactsInput(settings.contacts.join(', '));
+          setEmergencySummary(summary);
+        }
+      } catch {
+        // Keep local defaults if emergency settings cannot be loaded.
+      }
+
+      if (!mounted) {
+        return;
+      }
+
+      unsubscribeNetwork = subscribeToNetworkState((nextNetwork) => {
+        if (!mounted) {
+          return;
+        }
+        setNetwork(nextNetwork);
+        void getOfflineFallbackSummary()
+          .then((summary) => {
+            if (mounted) {
+              setEmergencySummary(summary);
+            }
+          })
+          .catch(() => undefined);
+        if (
+          nextNetwork.isConnected === true &&
+          getPushNotificationStatus().status === 'registration_failed'
+        ) {
+          void retryPushRegistration().then((nextStatus) => {
+            if (mounted) {
+              setPushStatus(nextStatus);
+            }
+          });
+        }
+      });
+
+      void initializePushNotifications().then((nextStatus) => {
+        if (mounted) {
+          setPushStatus(nextStatus);
+        }
+      });
     };
 
     void bootstrap();
@@ -174,6 +287,7 @@ export default function App() {
       mounted = false;
       clearInterval(timer);
       subscription.remove();
+      unsubscribeNetwork?.();
     };
   }, [refreshRuntimeState]);
 
@@ -293,11 +407,91 @@ export default function App() {
     }
   }, [activeTripId, busy, refreshRuntimeState, snapshot.active, snapshot.tripId]);
 
+  const handleSaveEmergencySettings = useCallback(async () => {
+    try {
+      const saved = await saveEmergencySettings({
+        vehicleRegistration,
+        contacts: parseTrustedContacts(contactsInput),
+      });
+      setVehicleRegistration(saved.vehicleRegistration);
+      setContactsInput(saved.contacts.join(', '));
+      setEmergencyMessage(
+        saved.contacts.length > 0
+          ? `Saved emergency settings with ${saved.contacts.length} trusted contact(s).`
+          : 'Saved vehicle registration. Add trusted contacts to enable offline SMS fallback.',
+      );
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Unknown error';
+      setEmergencyMessage(`Unable to save emergency settings: ${detail}`);
+    }
+  }, [contactsInput, vehicleRegistration]);
+
+  const handleRetryPushRegistration = useCallback(async () => {
+    const nextStatus = await retryPushRegistration();
+    setPushStatus(nextStatus);
+    setEmergencyMessage(`Push status: ${formatPushStatusLabel(nextStatus.status)}.`);
+  }, []);
+
+  const handleSimulateOfflineTest = useCallback(async () => {
+    if (simTestBusy) {
+      return;
+    }
+    setSimTestBusy(true);
+    setEmergencyMessage('Preparing compressed offline emergency SMS payload...');
+    try {
+      const saved = await saveEmergencySettings({
+        vehicleRegistration,
+        contacts: parseTrustedContacts(contactsInput),
+      });
+      setVehicleRegistration(saved.vehicleRegistration);
+      setContactsInput(saved.contacts.join(', '));
+
+      const snap = await getTrackingSnapshot();
+      const hasLiveFix =
+        snap.active &&
+        typeof snap.lastLat === 'number' &&
+        Number.isFinite(snap.lastLat) &&
+        typeof snap.lastLng === 'number' &&
+        Number.isFinite(snap.lastLng);
+      const event = await simulateOfflineOffRouteTest({
+        tripId: hasLiveFix ? snap.tripId : null,
+        lat: hasLiveFix ? snap.lastLat : null,
+        lng: hasLiveFix ? snap.lastLng : null,
+        riskScore: hasLiveFix ? snap.lastRiskScore : null,
+      });
+      setEmergencySummary(await getOfflineFallbackSummary());
+      const smsLabel = event.sms_status.replace(/_/g, ' ');
+      setEmergencyMessage(
+        `Offline fallback test ${smsLabel} for trip ${event.trip_id}. ${
+          event.sms_result ?? 'Payload queued locally.'
+        }`,
+      );
+
+      if (getLastKnownNetworkState().isConnected === true) {
+        try {
+          await syncOfflineFallbackQueue();
+          setEmergencySummary(await getOfflineFallbackSummary());
+        } catch {
+          // Keep the persistent local queue if sync is unavailable.
+        }
+      }
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : 'Unknown error';
+      setEmergencyMessage(`Offline fallback test failed: ${detail}`);
+    } finally {
+      setSimTestBusy(false);
+    }
+  }, [contactsInput, simTestBusy, vehicleRegistration]);
+
   const isTracking = snapshot.active;
   const gpsModeLabel = getModeLabel(snapshot.mode);
   const currentTripId = snapshot.tripId ?? activeTripId;
   const hasBothPermissions =
     permissions.foreground === 'granted' && permissions.background === 'granted';
+  const isOffline = network.isConnected === false;
+  const networkLabel = isOffline ? 'Offline — SIM SMS Fallback Ready' : 'Online';
+  const pushStatusLabel = formatPushStatusLabel(pushStatus.status);
+  const lastFallbackEvent = emergencySummary.lastEvent;
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -463,6 +657,160 @@ export default function App() {
               <Text style={styles.dangerButtonText}>Stop Trip</Text>
             </Pressable>
           </View>
+        </View>
+
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardTitle}>Offline &amp; Emergency Fallback Status</Text>
+            <View
+              style={[
+                styles.networkPill,
+                isOffline ? styles.networkPillOffline : styles.networkPillOnline,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.networkPillText,
+                  isOffline ? styles.networkPillTextOffline : styles.networkPillTextOnline,
+                ]}
+              >
+                {networkLabel}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.detailRows}>
+            <Text style={styles.detailText}>
+              Network:{' '}
+              {isOffline
+                ? 'Offline - persistent SIM SMS fallback queue is active'
+                : 'Online - fallback queue syncs to FastAPI'}
+            </Text>
+            <Text style={styles.detailText}>Push registration: {pushStatusLabel}</Text>
+            {pushStatus.tokenPreview ? (
+              <Text style={styles.detailText}>Device token: {pushStatus.tokenPreview}</Text>
+            ) : null}
+          </View>
+          <Text style={styles.helper}>{pushStatus.detail}</Text>
+
+          {pushStatus.status === 'registration_failed' ? (
+            <Pressable
+              accessibilityRole="button"
+              testID="retry-push-registration-button"
+              onPress={() => {
+                void handleRetryPushRegistration();
+              }}
+              style={({ pressed }) => [styles.saveButton, pressed && styles.buttonPressed]}
+            >
+              <Text style={styles.saveButtonText}>Retry Push Registration</Text>
+            </Pressable>
+          ) : null}
+
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Vehicle registration (optional)</Text>
+            <TextInput
+              value={vehicleRegistration}
+              onChangeText={setVehicleRegistration}
+              placeholder="e.g. KA01AB1234"
+              placeholderTextColor="#5E7A87"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              style={styles.textInput}
+            />
+          </View>
+
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Trusted contacts for offline SMS (comma-separated)</Text>
+            <TextInput
+              value={contactsInput}
+              onChangeText={setContactsInput}
+              placeholder="+919876543210, +911234567890"
+              placeholderTextColor="#5E7A87"
+              keyboardType="phone-pad"
+              autoCorrect={false}
+              multiline
+              style={[styles.textInput, styles.textInputMultiline]}
+            />
+          </View>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Save emergency SMS settings"
+            testID="save-emergency-settings-button"
+            onPress={() => {
+              void handleSaveEmergencySettings();
+            }}
+            style={({ pressed }) => [styles.saveButton, pressed && styles.buttonPressed]}
+          >
+            <Text style={styles.saveButtonText}>Save Emergency Settings</Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Simulate Offline Off-Route Test"
+            testID="simulate-offline-offroute-test"
+            disabled={simTestBusy}
+            onPress={() => {
+              void handleSimulateOfflineTest();
+            }}
+            style={({ pressed }) => [
+              styles.simulateButton,
+              simTestBusy && styles.buttonDisabled,
+              pressed && styles.buttonPressed,
+            ]}
+          >
+            {simTestBusy ? (
+              <ActivityIndicator color="#FDBA74" />
+            ) : (
+              <Text style={styles.simulateButtonText}>Simulate Offline Off-Route Test</Text>
+            )}
+          </Pressable>
+
+          <Text style={styles.helper}>{emergencyMessage}</Text>
+
+          <View style={styles.fallbackDetailBox}>
+            <Text style={styles.fallbackEventHeader}>
+              Persistent fallback queue: {emergencySummary.pendingCount} pending |{' '}
+              {emergencySummary.totalEvents} logged locally
+            </Text>
+            {lastFallbackEvent ? (
+              <>
+                <Text style={styles.fallbackEventHeader}>
+                  {lastFallbackEvent.simulated ? 'Last simulated offline test' : 'Last fallback event'}:{' '}
+                  {lastFallbackEvent.sms_status.replace(/_/g, ' ')} |{' '}
+                  {lastFallbackEvent.risk_level.toUpperCase()} (Level-
+                  {lastFallbackEvent.risk_level === 'high' ? 3 : 2}) |{' '}
+                  {lastFallbackEvent.synced ? 'Synced to backend' : 'Pending backend sync'}
+                </Text>
+                <Text style={styles.fallbackEventPayload} selectable>
+                  {lastFallbackEvent.message}
+                </Text>
+                {lastFallbackEvent.sms_result ? (
+                  <Text style={styles.helper}>{lastFallbackEvent.sms_result}</Text>
+                ) : null}
+              </>
+            ) : (
+              <Text style={styles.helper}>
+                No offline fallback events yet. Run the simulator test to preview the compact SMS
+                payload without disabling PC internet.
+              </Text>
+            )}
+          </View>
+
+          {lastPushAlert ? (
+            <View style={styles.pushAlertBox}>
+              <Text style={styles.pushAlertTitle}>Last push alert: {lastPushAlert.title}</Text>
+              <Text style={styles.pushAlertBody}>{lastPushAlert.body}</Text>
+            </View>
+          ) : null}
+
+          <Text style={styles.helper}>
+            Offline SIM SMS fallback queues a compact emergency SMS with trip ID, verified lat/lng,
+            a Google Maps pin link, vehicle registration, and risk level. It activates when the
+            device is offline or backend uploads fail during a Level-2/3 risk state. SMS is handed
+            to the device messaging app; delivery is not verified by Wayora AI, and no internet
+            connection is disabled by the simulator test.
+          </Text>
         </View>
 
         <View style={styles.card}>
@@ -670,6 +1018,122 @@ const styles = StyleSheet.create({
   },
   modePillTextHigh: {
     color: '#FDBA74',
+  },
+  networkPill: {
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    maxWidth: '58%',
+  },
+  networkPillOnline: {
+    backgroundColor: '#0B2F2C',
+    borderColor: '#1E6B62',
+  },
+  networkPillOffline: {
+    backgroundColor: '#3B141A',
+    borderColor: '#7F1D2D',
+  },
+  networkPillText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  networkPillTextOnline: {
+    color: '#5EEAD4',
+  },
+  networkPillTextOffline: {
+    color: '#FDA4AF',
+  },
+  inputGroup: {
+    gap: 5,
+    marginTop: 2,
+  },
+  inputLabel: {
+    color: '#B9D6E2',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  textInput: {
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: '#1E4454',
+    backgroundColor: '#081824',
+    color: '#F1FBFF',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+  },
+  textInputMultiline: {
+    minHeight: 64,
+    textAlignVertical: 'top',
+  },
+  saveButton: {
+    minHeight: 42,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: '#286174',
+    backgroundColor: '#0E2A38',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  saveButtonText: {
+    color: '#A5F3FC',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  simulateButton: {
+    minHeight: 50,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: '#9A5B1A',
+    backgroundColor: '#3A1F0B',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    marginTop: 2,
+  },
+  simulateButtonText: {
+    color: '#FDBA74',
+    fontSize: 14,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  fallbackDetailBox: {
+    borderRadius: 12,
+    backgroundColor: '#081824',
+    borderWidth: 1,
+    borderColor: '#143242',
+    padding: 11,
+    gap: 5,
+  },
+  fallbackEventHeader: {
+    color: '#E9FAF7',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  fallbackEventPayload: {
+    color: '#B9D6E2',
+    fontSize: 11.5,
+    lineHeight: 17,
+  },
+  pushAlertBox: {
+    borderRadius: 12,
+    backgroundColor: '#1B160D',
+    borderWidth: 1,
+    borderColor: '#3A2A16',
+    padding: 11,
+    gap: 4,
+  },
+  pushAlertTitle: {
+    color: '#FCD9A5',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  pushAlertBody: {
+    color: '#C7B28E',
+    fontSize: 12,
+    lineHeight: 17,
   },
   modeHeadline: {
     color: '#F8FDFF',

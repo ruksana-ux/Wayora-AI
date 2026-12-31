@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from .config import settings
-from .db import init_db, get_db, User, Trip, TrustedContact, TripShare, AuditEvent
+from .db import init_db, get_db, User, Trip, TrustedContact, TripShare, AuditEvent, DeviceToken
 from .auth import hash_password, verify_password, create_access_token, get_optional_user, get_current_user, assert_owner
 from .schemas import (
     UserRegister,
@@ -21,11 +21,20 @@ from .schemas import (
     SimulationRequest,
     CopilotRequest,
     Coordinate,
+    DeviceRegisterRequest,
+    DeviceRegisterResponse,
+    FallbackEventSync,
 )
 from .routing import get_route, generate_simulation_points
 from .geo import distance_to_route_m, haversine_m
 from .risk import assess_point
-from .alerts import notify_contact, enrich_alert_payload, dispatch_sos_notifications
+from .alerts import (
+    notify_contact,
+    enrich_alert_payload,
+    dispatch_sos_notifications,
+    dispatch_high_priority_alert_push,
+)
+from .push import is_high_priority_risk, normalize_risk_level, summarize_push_result, mask_token
 from .copilot import generate_copilot_guidance
 from .places import nearby_police, get_emergency_numbers
 from .ride_adapters import get_ride_adapter, list_supported_platforms
@@ -46,6 +55,8 @@ connections: dict[str, set[WebSocket]] = {}
 last_point: dict[str, tuple[float, float, datetime]] = {}
 deviation_counts: dict[str, int] = {}
 trip_distance_m: dict[str, float] = {}
+last_push_state: dict[str, tuple[str, datetime]] = {}
+PUSH_COOLDOWN_SECONDS = 60
 
 audit_logger = logging.getLogger("wayora.audit")
 
@@ -80,6 +91,101 @@ async def login(body: UserLogin, db: AsyncSession = Depends(get_db)):
 @app.get("/api/auth/me")
 async def me(current_user: User = Depends(get_current_user)):
     return {"id": current_user.id, "email": current_user.email, "full_name": current_user.full_name}
+
+@app.post("/api/devices/register", response_model=DeviceRegisterResponse)
+async def register_device(
+    body: DeviceRegisterRequest,
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(get_optional_user),
+):
+    token_value = body.device_token.strip()
+    if not token_value:
+        raise HTTPException(422, "device_token must not be empty")
+    existing = (
+        await db.execute(select(DeviceToken).where(DeviceToken.device_token == token_value))
+    ).scalar_one_or_none()
+    now = datetime.now(timezone.utc)
+    if existing:
+        if current_user and existing.user_id not in (None, current_user.id):
+            raise HTTPException(403, "This device token is registered to another account")
+        if current_user:
+            existing.user_id = current_user.id
+        elif body.user_id is not None:
+            existing.user_id = body.user_id.strip() or None
+        existing.platform = body.platform
+        existing.updated_at = now
+        device = existing
+    else:
+        device = DeviceToken(
+            user_id=current_user.id if current_user else ((body.user_id or "").strip() or None),
+            device_token=token_value,
+            platform=body.platform,
+            updated_at=now,
+        )
+        db.add(device)
+    await db.commit()
+    await db.refresh(device)
+    audit_logger.info(
+        "event=device_token_registered device_id=%s platform=%s user_id=%s",
+        device.id,
+        device.platform,
+        device.user_id,
+    )
+    return DeviceRegisterResponse(
+        registered=True,
+        id=device.id,
+        user_id=device.user_id,
+        platform=device.platform,
+        device_token_preview=mask_token(device.device_token),
+        updated_at=device.updated_at,
+        message="Device push token registered.",
+    )
+
+
+async def get_device_tokens_for_owner(db: AsyncSession, owner_id: str | None) -> list[DeviceToken]:
+    if owner_id:
+        stmt = select(DeviceToken).where(DeviceToken.user_id == owner_id)
+    else:
+        stmt = select(DeviceToken).where(DeviceToken.user_id.is_(None))
+    return list((await db.execute(stmt)).scalars().all())
+
+
+async def maybe_dispatch_trip_alert_push(
+    db: AsyncSession,
+    trip: Trip,
+    alert: dict,
+    *,
+    force: bool = False,
+) -> dict | None:
+    if not is_high_priority_risk(alert.get("risk_level"), alert.get("risk_score")):
+        return None
+    tokens = await get_device_tokens_for_owner(db, trip.owner_id)
+    if not tokens:
+        return None
+    risk_level = normalize_risk_level(alert.get("risk_level"), alert.get("risk_score"))
+    level = {"low": 1, "medium": 2, "high": 3}[risk_level]
+    now = datetime.now(timezone.utc)
+    previous = last_push_state.get(trip.id)
+    if previous and not force:
+        previous_level, previous_at = previous
+        same_or_lower = level <= {"low": 1, "medium": 2, "high": 3}[previous_level]
+        if now - previous_at < timedelta(seconds=PUSH_COOLDOWN_SECONDS) and same_or_lower:
+            return {
+                "provider": "fcm",
+                "mode": "throttled",
+                "configured": False,
+                "sent": 0,
+                "attempted": 0,
+                "verified_delivery": False,
+                "verified_deliveries": 0,
+                "total_tokens": len(tokens),
+                "detail": "High-priority push throttled: same or lower alert level within cooldown.",
+                "outcomes": [],
+            }
+    result = await dispatch_high_priority_alert_push(tokens, alert, solo_mode=trip.solo_mode)
+    last_push_state[trip.id] = (risk_level, now)
+    return result
+
 
 async def broadcast(trip_id: str, payload: dict):
     for ws in list(connections.get(trip_id, set())):
@@ -136,6 +242,7 @@ async def complete_trip(trip_id: str, db: AsyncSession = Depends(get_db), curren
     last_point.pop(trip_id, None)
     deviation_counts.pop(trip_id, None)
     trip_distance_m.pop(trip_id, None)
+    last_push_state.pop(trip_id, None)
     payload = {"type": "trip_completed", "trip_id": trip_id, "status": "completed"}
     await broadcast(trip_id, payload)
     return payload
@@ -192,6 +299,12 @@ async def process_telemetry_point(trip: Trip, point: GPSPoint, db: AsyncSession)
         await db.commit()
     elif risk["risk_score"] >= 35:
         result = enrich_alert_payload(result, solo_mode=trip.solo_mode)
+    should_push = result.get("type") == "safety_alert" or result.get("risk_level") == "high"
+    if should_push and is_high_priority_risk(result.get("risk_level"), result.get("risk_score")):
+        try:
+            await maybe_dispatch_trip_alert_push(db, trip, result)
+        except Exception:
+            audit_logger.exception("High-priority push dispatch failed for trip %s", point.trip_id)
     await broadcast(point.trip_id, result)
     return result
 
@@ -210,6 +323,7 @@ async def simulate_trip(trip_id: str, body: SimulationRequest, db: AsyncSession 
     last_point.pop(trip_id, None)
     deviation_counts.pop(trip_id, None)
     trip_distance_m.pop(trip_id, None)
+    last_push_state.pop(trip_id, None)
     route = [Coordinate(**p) for p in json.loads(trip.route_json)]
     raw_points = generate_simulation_points(route, body.scenario)
     results = []
@@ -362,15 +476,98 @@ async def sos(trip_id: str, body: SOSRequest, db: AsyncSession = Depends(get_db)
     contacts = (await db.execute(contact_stmt)).scalars().all()
     message = f"Wayora AI SOS: passenger requested help. Trip ID: {trip_id}. Contact the passenger directly. This alert is not a police dispatch."
     dispatch = await dispatch_sos_notifications(contacts, message)
-    await broadcast(trip_id, {"type": "sos_recorded", "trip_id": trip_id, "tier": body.tier, "verified_deliveries": dispatch["verified_deliveries"]})
+    push_alert = {
+        "type": "user_sos",
+        "trip_id": trip_id,
+        "risk_level": "high",
+        "risk_score": 100,
+        "message": f"Level-3 SOS: passenger requested help on trip {trip_id[:8]}. Open Wayora AI or contact them directly.",
+        "tier": body.tier,
+        "reason": body.reason,
+    }
+    push_tokens = await get_device_tokens_for_owner(db, current_user.id if current_user else None)
+    try:
+        push_result = await dispatch_high_priority_alert_push(push_tokens, push_alert, solo_mode=trip.solo_mode)
+    except Exception:
+        audit_logger.exception("High-priority SOS push dispatch failed for trip %s", trip_id)
+        push_result = {
+            "provider": "fcm",
+            "mode": "error",
+            "configured": False,
+            "sent": 0,
+            "attempted": 0,
+            "verified_delivery": False,
+            "verified_deliveries": 0,
+            "total_tokens": len(push_tokens),
+            "detail": "High-priority push dispatch failed.",
+        }
+    push_summary = summarize_push_result(push_result)
+    await broadcast(
+        trip_id,
+        {
+            "type": "sos_recorded",
+            "trip_id": trip_id,
+            "tier": body.tier,
+            "verified_deliveries": dispatch["verified_deliveries"],
+            "push_mode": push_summary["mode"],
+            "push_verified_deliveries": push_summary["verified_deliveries"],
+        },
+    )
     return {
         "accepted": True,
         "event": "user_sos",
         "tier": body.tier,
         "contact_notifications": dispatch["outcomes"],
         "verified_deliveries": dispatch["verified_deliveries"],
+        "push": push_summary,
         "police_dispatch": "not configured; use your local official emergency channel",
         "message": "SOS event recorded. Do not assume help has arrived unless a contact or authority confirms.",
+    }
+
+
+@app.post("/api/trips/{trip_id}/fallback-events")
+async def sync_fallback_event(
+    trip_id: str,
+    body: FallbackEventSync,
+    db: AsyncSession = Depends(get_db),
+    current_user: User | None = Depends(get_optional_user),
+):
+    """Persist an offline SIM SMS fallback event synced from the mobile app."""
+    if body.trip_id != trip_id:
+        raise HTTPException(400, "Trip ID mismatch")
+    trip = await db.get(Trip, trip_id)
+    if trip:
+        assert_owner(trip.owner_id, current_user)
+    detail = body.model_dump_json()
+    event = AuditEvent(trip_id=trip_id, event_type="offline_sms_fallback", detail=detail)
+    db.add(event)
+    await db.commit()
+    await db.refresh(event)
+    audit_logger.info(
+        "event=offline_sms_fallback_synced trip_id=%s event_id=%s risk_level=%s sms_status=%s",
+        trip_id,
+        body.event_id,
+        body.risk_level,
+        body.sms_status,
+    )
+    broadcast_payload = {
+        "type": "offline_sms_fallback_logged",
+        "trip_id": trip_id,
+        "event_id": body.event_id,
+        "risk_level": body.risk_level,
+        "trigger": body.trigger,
+        "sms_status": body.sms_status,
+        "synced": True,
+    }
+    if trip:
+        await broadcast(trip_id, broadcast_payload)
+    return {
+        "synced": True,
+        "id": event.id,
+        "trip_id": trip_id,
+        "event_id": body.event_id,
+        "event_type": "offline_sms_fallback",
+        "message": "Offline SIM SMS fallback event synced.",
     }
 
 @app.get("/api/emergency/numbers")

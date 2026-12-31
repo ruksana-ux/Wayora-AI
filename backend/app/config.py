@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     twilio_account_sid: str = ""
     twilio_auth_token: str = ""
     twilio_from_number: str = ""
+    # Firebase Cloud Messaging (FCM HTTP v1) service-account JSON. Empty = verified dry-run.
+    firebase_credentials_json: str = ""
     jwt_secret: str = "dev-only-change-me-before-production-32bytes"
     jwt_expire_minutes: int = 1440
     require_auth: bool = False

@@ -1,6 +1,7 @@
 import logging
 from .config import settings
 from .copilot import generate_copilot_guidance
+from .push import dispatch_high_priority_push, is_high_priority_risk
 
 logger = logging.getLogger("wayora.alerts")
 
@@ -45,6 +46,33 @@ async def notify_contact(phone_e164: str, message: str) -> dict:
             "provider": "twilio",
             "detail": "Provider send failed",
         }
+
+
+async def dispatch_high_priority_alert_push(
+    device_tokens: list,
+    alert_payload: dict,
+    solo_mode: bool = False,
+) -> dict:
+    """Send high-priority FCM push alongside the WebSocket alert pipeline.
+
+    Only Level-2 (medium) and Level-3 (high) risk alerts wake locked screens.
+    """
+    enriched = (
+        alert_payload
+        if "copilot_guidance" in alert_payload
+        else enrich_alert_payload(alert_payload, solo_mode=solo_mode)
+    )
+    if not is_high_priority_risk(enriched.get("risk_level"), enriched.get("risk_score")):
+        return await dispatch_high_priority_push([], enriched)
+
+    tokens = list(device_tokens or [])
+    logger.info(
+        "event=push_dispatch trip_id=%s risk_level=%s device_count=%s",
+        enriched.get("trip_id"),
+        enriched.get("risk_level"),
+        len(tokens),
+    )
+    return await dispatch_high_priority_push(tokens, enriched)
 
 
 async def dispatch_sos_notifications(contacts: list, message: str) -> dict:
