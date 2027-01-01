@@ -6,8 +6,12 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 *.db
+*.db-journal
+*.db-shm
+*.db-wal
 node_modules/
 dist/
+*.tsbuildinfo
 .DS_Store
 
 # Encrypted ambient audio evidence vault (never commit audio at rest)
